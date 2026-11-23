@@ -7,7 +7,9 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from lib import passign
+from lib.road_arcs import RoadArcs
 from lib.road_equilibrium import equilibrate_road
+from lib.road_pipeline import repair_zone_ties
 from lib.road_turns import TurnTopology, make_turn_topology
 
 
@@ -48,6 +50,13 @@ class RoadTurnTests(unittest.TestCase):
         flows, delay = passign._work((costs, [0], [{0: {3: 10}}], True))
         np.testing.assert_array_equal(flows[0], [10, 10, 10, 0, 0])
         self.assertEqual(delay, 7.5)
+
+    def test_isolated_connector_is_only_moved_within_configured_distance(self):
+        matrix, _ = RoadArcs([0, 2], [1, 3], [0, 1], 4).build([1, 1])
+        graph = SimpleNamespace(csr=matrix, nxy=np.array([[0, 0], [50, 0], [80, 0], [200, 0]]))
+        points = [SimpleNamespace(x=lambda x=x: x, y=lambda: 0) for x in (0, 80, 200)]
+        repaired = repair_zone_ties(graph, points, [0, 2, 3], 100)
+        self.assertEqual(repaired, {1: (1, 30.0)})
 
     def test_frank_wolfe_balances_two_parallel_paths(self):
         g = SimpleNamespace(Ec=np.array([1., 1.]), Etravel_min=np.array([1., 1.]),
