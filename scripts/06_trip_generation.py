@@ -83,6 +83,18 @@ def main():
         A_frg = T_F * (mp.W_FRG_ATTR['ind'] * isr + mp.W_FRG_ATTR['pop'] * ps)
         rows[z] = [round(pop[z]), sch[z], round(ind[z], 3),
                    round(P_pax, 1), round(A_pax, 1), round(P_frg, 1), round(A_frg, 1)]
+    # Keep external EI allocation identical to the baseline in the POI experiment.
+    baseline_attraction = {z: row[4] for z, row in rows.items()}
+    poi_csv = os.environ.get('BMR_POI_CSV')
+    if poi_csv:
+        from lib.poi_attraction import blend_attraction
+
+        share = float(os.environ.get('BMR_POI_SHARE', '0.30'))
+        attraction = blend_attraction(poi_csv, baseline_attraction, bonus, share)
+        for z, value in attraction.items():
+            rows[z][4] = value
+        log(f'POI attraction: source={poi_csv} share={share:.3f} total={sum(attraction.values()):.1f}')
+
     out_csv = os.path.join(P03, 'model', '1_trip_generation', 'zone_tripgen.csv')
     with open(out_csv, 'w', newline='', encoding='utf-8') as fh:
         w = csv.writer(fh)
@@ -92,7 +104,7 @@ def main():
         Spop, sum(sch.values()), Sind, SP, T_F))
 
     # ── แตก external ลงโซน ──
-    P_pax_z = {z: rows[z][3] for z in rows}; A_pax_z = {z: rows[z][4] for z in rows}
+    P_pax_z = {z: rows[z][3] for z in rows}; A_pax_z = baseline_attraction
     P_frg_z = {z: rows[z][5] for z in rows}; A_frg_z = {z: rows[z][6] for z in rows}
     dist_zones = {}
     for z in zones: dist_zones.setdefault(d_of[z], []).append(z)

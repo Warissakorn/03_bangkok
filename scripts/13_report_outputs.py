@@ -95,8 +95,16 @@ def main():
     log('T1 done')
 
     # ── T2 mode share ──
-    shutil.copy(M('5_calibration', 'mode_share_calibrated.csv'),
-                os.path.join(RT, 'T2_mode_share.csv'))
+    targets = os.path.join(P03, 'data', 'calibration', 'bmr_mode_share_targets.csv')
+    with open(targets, encoding='utf-8') as fh:
+        target_by_mode = {row['mode']: row['share'] for row in csv.DictReader(fh)}
+    with open(M('3_mode_choice', 'mode_share_passenger.csv'), encoding='utf-8') as src, \
+            open(os.path.join(RT, 'T2_mode_share.csv'), 'w', newline='', encoding='utf-8') as dst:
+        writer = csv.writer(dst)
+        writer.writerow(['mode', 'share_model', 'share_target'])
+        for row in csv.DictReader(src):
+            mode = row['mode']
+            writer.writerow([mode, float(row['share_pct']) / 100, target_by_mode[mode]])
     # ── T2b boardings vs เป้า ──
     board = {r['line_id']: float(r['boardings_day']) for r in csv.DictReader(
         open(M('4_trip_assignment', 'line_boardings.csv'), encoding='utf-8'))}
