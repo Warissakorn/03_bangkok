@@ -34,6 +34,7 @@ CAP_PER_LANE = {  # PCU/ชม./ช่องจราจร (HCM-style เดี
     'motorway':2000,'trunk':1800,'primary':1600,'secondary':1400,'tertiary':1200,
     'unclassified':1000,'residential':800,'living_street':500,'road':1000}
 DEFAULT_LANES = 2
+ROAD_MAX_TIE_REPAIR_M = 500.0  # ย้ายจุดผูกโซนเฉพาะเมื่อทางเชื่อมหลักอยู่ใกล้
 ROAD_SIGNAL_DELAY_SECONDS = 0.0  # ตั้งเมื่อมีข้อมูลเวลารอสัญญาณไฟที่ตรวจสอบได้
 
 # ── ค่าผ่านทาง (ทางด่วน/มอเตอร์เวย์) ──────────────────

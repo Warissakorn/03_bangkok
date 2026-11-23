@@ -17,7 +17,7 @@ LOG = open(os.path.join(P03, 'output', '_07.log'), 'w', encoding='utf-8')
 def log(*a): LOG.write(' '.join(str(x) for x in a) + '\n'); LOG.flush()
 
 def main():
-    from lib.road_pipeline import load_bmr_graph, publish_stage
+    from lib.road_pipeline import load_bmr_graph, publish_stage, repair_zone_ties
     from lib.transport_graph import od_cost_matrix, robust_tie
     net = QgsVectorLayer(os.path.join(P03, 'data', 'network', 'network_bmr.gpkg') +
                          '|layername=network_bmr', 'n', 'ogr')
@@ -33,9 +33,13 @@ def main():
     ids = [z for z, _ in zc] + [s for s, _ in ec]
     pts = [p for _, p in zc] + [p for _, p in ec]
     log('ties: zones=%d ext=%d' % (len(zc), len(ec)))
-    nodes, reach = robust_tie(G, pts)
-    bad = int((np.asarray(reach) < 0.9).sum())
-    log('robust_tie done (repaired/low-reach=%d)' % bad)
+    nodes, _ = robust_tie(G, pts)
+    replacements = repair_zone_ties(G, pts[:len(zc)], nodes, mp.ROAD_MAX_TIE_REPAIR_M)
+    for index, (node, distance) in replacements.items():
+        log('zone tie repaired: zone=%s old=%d new=%d connector=%.1f m' %
+            (ids[index], nodes[index], node, distance))
+        nodes[index] = node
+    log('zone ties attached to largest two-way component:', len(replacements))
 
     if G.turn_model:
         cost = G.turn_model.od(G.Ec, nodes, nodes)
@@ -48,9 +52,12 @@ def main():
                                              100 * n_inf / cost.size))
     D = lambda f: os.path.join(P03, 'model', '2_trip_distribution', f)
     with open(D('ties.csv'), 'w', newline='', encoding='utf-8') as fh:
-        w = csv.writer(fh); w.writerow(['id', 'node', 'reach'])
+        w = csv.writer(fh); w.writerow(['id', 'node', 'reach', 'snap_m', 'repaired'])
         for k, i in enumerate(ids):
-            w.writerow([i, nodes[k], round(float(reach[k]), 3)])
+            xy = np.array([pts[k].x(), pts[k].y()])
+            distance = np.linalg.norm(G.nxy[nodes[k]] - xy)
+            w.writerow([i, nodes[k], round(float(reach[k]), 3), round(float(distance), 1),
+                        int(k in replacements)])
     with open(D('od_cost_road.csv'), 'w', newline='', encoding='utf-8') as fh:
         w = csv.writer(fh); w.writerow(['orig_zone', 'dest_zone', 'cost_min'])
         for a in range(len(ids)):

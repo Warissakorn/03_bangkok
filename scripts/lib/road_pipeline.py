@@ -145,3 +145,25 @@ def congested_road_cost(graph, flow, alpha, beta):
     """Apply BPR to physical driving time and retain the monetary toll term."""
     relative_load = np.maximum(flow, 0) / np.maximum(graph.Ecap_hr, 1)
     return graph.Etravel_min * (1 + alpha * np.power(relative_load, beta)) + graph.Etoll_min
+
+
+def repair_zone_ties(graph, points, nodes, max_distance):
+    """Move isolated zone connectors to a nearby two-way-reachable graph component."""
+    from scipy.sparse.csgraph import connected_components
+    from scipy.spatial import cKDTree
+
+    if not np.isfinite(max_distance) or max_distance < 0:
+        raise ValueError('ROAD_MAX_TIE_REPAIR_M must be finite and non-negative')
+    if not points or not max_distance:
+        return {}
+    _, components = connected_components(graph.csr, directed=True, connection='strong')
+    core_label = int(np.bincount(components).argmax())
+    core = np.flatnonzero(components == core_label)
+    isolated = [i for i in range(len(points)) if components[nodes[i]] != core_label]
+    if not isolated:
+        return {}
+    tree = cKDTree(graph.nxy[core])
+    xy = [(points[i].x(), points[i].y()) for i in isolated]
+    distances, candidates = tree.query(xy)
+    return {i: (int(core[j]), float(d)) for i, j, d in zip(isolated, candidates, distances)
+            if d <= max_distance}
