@@ -1,0 +1,9 @@
+group,lines,model_boardings,target,diff_pct,source
+BTS,BTS_SUK;BTS_SIL,441581,620000,-28.8,ตัวเลขเผยแพร่ BTSC ~2567 (author-defined; ช่วง 600-650k)
+MRT_BLUE,MRT_BLUE,336052,420000,-20.0,ตัวเลขเผยแพร่ MRTA/BEM ~2567 (400-420k)
+MRT_PURPLE,MRT_PURPLE,97810,65000,50.5,ตัวเลขเผยแพร่ MRTA ~2567
+ARL,ARL,52106,65000,-19.8,ตัวเลขเผยแพร่ SRTET ~2567
+RED,RED_DARK;RED_LIGHT,57352,30000,91.2,ตัวเลขเผยแพร่ SRT ~2567
+PINK,PINK,127591,55000,132.0,ตัวเลขเผยแพร่ NBM ~2567
+YELLOW,YELLOW,155673,40000,289.2,ตัวเลขเผยแพร่ EBM ~2567
+GOLD,GOLD,407,9000,-95.5,ตัวเลขเผยแพร่ KT ~2567

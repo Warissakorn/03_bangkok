@@ -1,0 +1,142 @@
+# -*- coding: utf-8 -*-
+"""01_extract_osm — สกัดข้อมูล OSM สำหรับ BMR จาก thailand-latest.osm.pbf (ของโปรเจ็ค 02, อ่านอย่างเดียว)
+
+Outputs (EPSG:4326):
+  data/network/roads_bmr_4326.gpkg      ถนน unclassified+ ใน bbox BMR+buffer (มีคอลัมน์ toll)
+  data/boundaries/khwaeng_raw.gpkg      ขอบเขต admin_level=8 ใน bbox กทม. (กรองเป็นแขวงใน 02_zones)
+  data/transit/rail_lines_raw.gpkg      ราง rail/subway/monorail/light_rail (ตัด service yard/siding)
+  data/transit/rail_routes_raw.gpkg     route relations (สายรถไฟฟ้า)
+  data/transit/rail_stations_raw.gpkg   สถานี railway=station/halt
+  data/landuse/{schools_poly,schools_pts,industrial}_bmr.gpkg  clip จาก 02
+
+รันผ่าน scripts\\qpy.bat — ใช้ gdal.VectorTranslate เท่านั้น (ogrinfo อ่าน pbf ตรงๆ นับผิด)
+"""
+import os, sys, time
+from osgeo import gdal, ogr, osr
+
+P03 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(P03, 'config'))
+import model_params as mp
+
+gdal.UseExceptions()
+LOG = open(os.path.join(P03, 'output', '_01.log'), 'w', encoding='utf-8')
+def log(*a):
+    s = ' '.join(str(x) for x in a)
+    print(s); LOG.write(s + '\n'); LOG.flush()
+
+PBF = os.path.join(mp.P02, 'data', 'raw', 'thailand-latest.osm.pbf')
+INI = os.path.join(P03, 'config', 'osmconf.ini')
+assert os.path.exists(PBF), PBF
+assert os.path.exists(INI), INI
+
+def count_gpkg(path, name):
+    ds = ogr.Open(path)
+    n = ds.GetLayerByName(name).GetFeatureCount()
+    ds = None
+    return n
+
+def extract_pbf(dst, osm_layer, where, bbox, name):
+    """หนึ่ง pass เต็มของ pbf ต่อการเรียก (OSM driver ต้อง interleaved read)"""
+    t = time.time()
+    if os.path.exists(dst):
+        os.remove(dst)
+    src = gdal.OpenEx(PBF, gdal.OF_VECTOR, open_options=['CONFIG_FILE=' + INI])
+    opts = gdal.VectorTranslateOptions(
+        format='GPKG', layers=[osm_layer], where=where,
+        spatFilter=bbox, layerName=name)
+    gdal.VectorTranslate(dst, src, options=opts)
+    src = None
+    n = count_gpkg(dst, name)
+    log(f"[{name}] {n} features ({time.time()-t:.0f}s) <- {osm_layer} WHERE {where}")
+    return n
+
+def clip_gpkg(src_path, dst_path, name, bbox4326):
+    """clip gpkg ของ 02 ด้วย bbox (แปลง bbox เป็น CRS ของชั้นข้อมูลก่อน)"""
+    ds = ogr.Open(src_path)
+    lyr = ds.GetLayer(0)
+    srs = lyr.GetSpatialRef()
+    bbox = bbox4326
+    if srs and not srs.IsGeographic():
+        wgs = osr.SpatialReference(); wgs.ImportFromEPSG(4326)
+        wgs.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
+        tr = osr.CoordinateTransformation(wgs, srs)
+        x0, y0, _ = tr.TransformPoint(bbox4326[0], bbox4326[1])
+        x1, y1, _ = tr.TransformPoint(bbox4326[2], bbox4326[3])
+        bbox = (min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1))
+    src_name = lyr.GetName()
+    ds = None
+    if os.path.exists(dst_path):
+        os.remove(dst_path)
+    opts = gdal.VectorTranslateOptions(format='GPKG', layers=[src_name],
+                                       spatFilter=bbox, layerName=name)
+    gdal.VectorTranslate(dst_path, src_path, options=opts)
+    n = count_gpkg(dst_path, name)
+    log(f"[{name}] {n} features clipped from {os.path.basename(src_path)}")
+    return n
+
+BB = mp.BBOX_BMR
+BK = mp.BBOX_BKK
+D = lambda *p: os.path.join(P03, 'data', *p)
+
+# ── 1) ถนน unclassified+ (รวม link ทุกชั้น; ไม่เอา residential) ──
+HW = ("'motorway','motorway_link','trunk','trunk_link','primary','primary_link',"
+      "'secondary','secondary_link','tertiary','tertiary_link','unclassified',"
+      "'road','living_street'")
+n_road = extract_pbf(D('network', 'roads_bmr_4326.gpkg'), 'lines',
+                     f"highway IN ({HW})", BB, 'roads_bmr')
+
+# ── 2) ขอบเขต admin_level=8 (แขวง+ตำบลใกล้เคียง กรองทีหลัง) ──
+n_adm = extract_pbf(D('boundaries', 'khwaeng_raw.gpkg'), 'multipolygons',
+                    "boundary='administrative' AND admin_level='8'", BK, 'khwaeng_raw')
+
+# ── 3) เส้นราง (ตัด yard/siding/spur/crossover) ──
+n_rail = extract_pbf(D('transit', 'rail_lines_raw.gpkg'), 'lines',
+                     "railway IN ('rail','subway','monorail','light_rail') AND "
+                     "(service IS NULL OR service NOT IN ('yard','siding','spur','crossover'))",
+                     BB, 'rail_lines_raw')
+
+# ── 4) route relations ของสายราง ──
+n_route = extract_pbf(D('transit', 'rail_routes_raw.gpkg'), 'multilinestrings',
+                      "type='route' AND route IN ('subway','monorail','light_rail','train','railway')",
+                      BB, 'rail_routes_raw')
+
+# ── 5) สถานี ──
+n_stn = extract_pbf(D('transit', 'rail_stations_raw.gpkg'), 'points',
+                    "railway IN ('station','halt')", BB, 'rail_stations_raw')
+
+# ── 6) landuse clip จาก 02 ──
+LU02 = os.path.join(mp.P02, 'data', 'landuse')
+n_sp = clip_gpkg(os.path.join(LU02, 'schools_poly.gpkg'), D('landuse', 'schools_poly_bmr.gpkg'), 'schools_poly_bmr', BB)
+n_st = clip_gpkg(os.path.join(LU02, 'schools_pts.gpkg'),  D('landuse', 'schools_pts_bmr.gpkg'),  'schools_pts_bmr',  BB)
+n_in = clip_gpkg(os.path.join(LU02, 'industrial.gpkg'),   D('landuse', 'industrial_bmr.gpkg'),   'industrial_bmr',   BB)
+
+# ── breakdown ราง + สรุปตรวจรับ ──
+ds = ogr.Open(D('transit', 'rail_lines_raw.gpkg'))
+lyr = ds.ExecuteSQL("SELECT railway, COUNT(*) AS n FROM rail_lines_raw GROUP BY railway")
+for f in lyr:
+    log(f"  railway={f.GetField(0)}: {f.GetField(1)}")
+ds.ReleaseResultSet(lyr); ds = None
+
+ds = ogr.Open(D('transit', 'rail_routes_raw.gpkg'))
+lyr = ds.GetLayerByName('rail_routes_raw')
+log("route relations พบ:")
+for f in lyr:
+    log(f"  route={f.GetField('route') if lyr.GetLayerDefn().GetFieldIndex('route')>=0 else '?'} "
+        f"name={f.GetField('name')} ref={f.GetField('ref') if lyr.GetLayerDefn().GetFieldIndex('ref')>=0 else ''}")
+ds = None
+
+ok = True
+def check(label, n, lo, hi):
+    global ok
+    stat = 'OK' if lo <= n <= hi else 'FAIL'
+    if stat == 'FAIL': ok = False
+    log(f"CHECK {label}: {n} (คาด {lo}-{hi}) {stat}")
+
+check('roads', n_road, 45000, 56000)
+check('admin8', n_adm, 300, 700)
+check('rail_lines', n_rail, 1200, 2600)
+check('stations', n_stn, 240, 380)
+check('routes>=10', n_route, 10, 10**9)
+log(f"landuse: schools_poly={n_sp} schools_pts={n_st} industrial={n_in}")
+log("01_EXTRACT " + ("DONE" if ok else "DONE_WITH_WARNINGS"))
+LOG.close()

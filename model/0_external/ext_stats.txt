@@ -1,0 +1,76 @@
+daily PCU: ii=1296954 ie=936168 ei=648631 ee=273206 bypass=4742915 unreach=12732 lost=0
+consistency pass=39 fail=4
+  9001 ทางพิเศษบูรพาวิถี: model=14633 trace=14633 diff=0.00% OK
+  9002 ถนนเพชรเกษม: model=9222 trace=9221 diff=0.01% OK
+  9003 ถนนกาญจนาภิเษก: model=7597 trace=7356 diff=3.17% OK
+  9004 3111: model=3495 trace=3290 diff=5.85% FAIL
+  9005 ถนนพหลโยธิน: model=16710 trace=16688 diff=0.13% OK
+  9006 ถนนกาญจนาภิเษก: model=19235 trace=19235 diff=0.00% OK
+  9007 นย.030: model=0 trace=0 (เล็ก ข้าม)
+  9008 ทางหลวงพิเศษระหว่างเมือง สายบางใหญ่-กาญจนบุรี: model=0 trace=0 (เล็ก ข้าม)
+  9009 นฐ.2025: model=1139 trace=1139 diff=0.00% OK
+  9010 ถนนปทุมธานี-บางปะหัน: model=5466 trace=4642 diff=15.08% FAIL
+  9011 ถนนรังสิต-นครนายก: model=2338 trace=2338 diff=0.00% OK
+  9012 ซอยสังฆสันติสุข 79: model=360 trace=360 diff=0.00% OK
+  9013 นบ.3003: model=0 trace=0 (เล็ก ข้าม)
+  9014 ถนนคลองสิบ-หนองแค: model=972 trace=972 diff=0.00% OK
+  9015 ทางพิเศษอุดรรัถยา: model=6410 trace=6410 diff=0.00% OK
+  9016 ถนนรังสิต-นครนายก: model=2075 trace=2075 diff=0.00% OK
+  9017 ถนนเลียบคลองเขตเมือง: model=0 trace=0 (เล็ก ข้าม)
+  9018 กจ.3096: model=0 trace=0 (เล็ก ข้าม)
+  9019 นฐ.3012: model=0 trace=0 (เล็ก ข้าม)
+  9020 ถนนกำแพงแสน - พระแท่นดงรัง: model=133 trace=133 diff=0.00% OK
+  9021 นฐ.3012: model=475 trace=474 diff=0.14% OK
+  9022 ถนนศูนย์ศิลปาชีพ: model=767 trace=767 diff=0.00% OK
+  9023 tertiary: model=0 trace=0 (เล็ก ข้าม)
+  9024 tertiary: model=0 trace=0 (เล็ก ข้าม)
+  9025 นฐ.2029: model=0 trace=0 (เล็ก ข้าม)
+  9026 นฐ.3054: model=0 trace=0 (เล็ก ข้าม)
+  9027 ซอยบ้านบัวหวั่น 2: model=0 trace=0 (เล็ก ข้าม)
+  9028 ทางคู่ขนานถนนธัญบุรี-วังน้อย: model=4785 trace=4709 diff=1.59% OK
+  9029 ปท.3007: model=42 trace=40 (เล็ก ข้าม)
+  9030 ปท.3010: model=1796 trace=1796 diff=0.00% OK
+  9031 ปท.3022: model=0 trace=0 (เล็ก ข้าม)
+  9032 ปท.3024: model=0 trace=0 (เล็ก ข้าม)
+  9033 ปท.3026: model=0 trace=0 (เล็ก ข้าม)
+  9034 สป.5007: model=0 trace=0 (เล็ก ข้าม)
+  9035 3481: model=2889 trace=2846 diff=1.47% OK
+  9036 ปท.3034: model=1945 trace=1945 diff=0.00% OK
+  9037 ปท.3033: model=0 trace=0 (เล็ก ข้าม)
+  9038 อย.3049: model=0 trace=0 (เล็ก ข้าม)
+  9039 ปท.3221: model=0 trace=0 (เล็ก ข้าม)
+  9040 สค.5052: model=0 trace=0 (เล็ก ข้าม)
+  9041 ถนนพระรามที่ 2: model=0 trace=0 (เล็ก ข้าม)
+  9042 ถนนบ้านเขตเมือง - บ้านลาดใหญ่: model=0 trace=0 (เล็ก ข้าม)
+  9043 340: model=2461 trace=2418 diff=1.75% OK
+  9044 ถนนลาดบัวหลวง - สองพี่น้อง: model=834 trace=160 diff=80.87% FAIL
+  9045 ถนนเอราวัณ 1: model=38 trace=38 (เล็ก ข้าม)
+  9046 tertiary: model=64 trace=64 diff=0.00% OK
+  9047 346: model=653 trace=640 diff=2.04% OK
+  9048 นฐ.1003: model=0 trace=0 (เล็ก ข้าม)
+  9049 340: model=4751 trace=4702 diff=1.02% OK
+  9050 นบ.5036: model=21 trace=21 (เล็ก ข้าม)
+  9051 ถนนเทพราช-ลาดกระบัง: model=5547 trace=5546 diff=0.02% OK
+  9052 tertiary: model=0 trace=0 (เล็ก ข้าม)
+  9053 3394: model=69 trace=69 diff=0.88% OK
+  9054 3701: model=23721 trace=23049 diff=2.83% OK
+  9055 สป.5004: model=0 trace=0 (เล็ก ข้าม)
+  9056 นฐ.3059: model=17 trace=17 (เล็ก ข้าม)
+  9057 ถนนลำลูกกา: model=663 trace=663 diff=0.00% OK
+  9058 ถนนลาดบัวหลวง - สองพี่น้อง: model=781 trace=220 diff=71.80% FAIL
+  9059 ถนนเอกชัย: model=2469 trace=2469 diff=0.00% OK
+  9060 ถนนเทพรัตน: model=12489 trace=12489 diff=0.00% OK
+  9061 ถนนสุขุมวิท: model=6181 trace=6181 diff=0.00% OK
+  9062 ถนนบ้านสิงห์ - บ้านแพ้ว: model=2250 trace=2250 diff=0.00% OK
+  9063 ปท.3020: model=610 trace=610 diff=0.00% OK
+  9064 นฐ.3039: model=0 trace=0 (เล็ก ข้าม)
+  9065 อย.2079: model=0 trace=0 (เล็ก ข้าม)
+  9066 ถนนมาลัยแมน: model=4807 trace=4807 diff=0.00% OK
+  9067 3351: model=739 trace=729 diff=1.42% OK
+  9068 ถนนสุวินทวงศ์: model=5899 trace=5853 diff=0.79% OK
+  9069 ทางหลวงพิเศษระหว่างเมือง สายบางใหญ่-กาญจนบุรี: model=6294 trace=6294 diff=0.00% OK
+  9070 ถนนพระรามที่ 2: model=3537 trace=3537 diff=0.00% OK
+  9071 ถนนพระรามที่ 2: model=6367 trace=6367 diff=0.00% OK
+  9072 สส.2006: model=1307 trace=1307 diff=0.00% OK
+  9073 อย.3049: model=0 trace=0 (เล็ก ข้าม)
+  9074 secondary: model=435 trace=431 diff=0.97% OK

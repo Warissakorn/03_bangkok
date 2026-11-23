@@ -1,0 +1,18 @@
+parameter,value,ที่มา
+GRAVITY_BETA_PAX,0.01,calibrated: grid vs AADT BMR
+GRAVITY_BETA_FRG,0.05,calibrated: grid vs AADT BMR
+TRIP_RATE_PAX,0.4752,calibrated: k-scale (network-visible demand)
+FREIGHT_FACTOR,0.1709,calibrated: k-scale
+ASC,"{'car': 0, 'motorcycle': 25.21, 'bus': 20.18, 'rail_transit': -35.84, 'truck': 0}",calibrated: fit เข้าเป้า mode share (เป้า author-defined)
+LOGIT_THETA,0.02,จากโมเดลประเทศ (uncalibrated ใน BMR)
+VOT_GEN/BIZ/BIZ_SHARE,3.0/10.0/0.12,จากโมเดลประเทศ (2-segment)
+K_FACTOR,0.09,สมมติฐานแนวปฏิบัติ (จดข้อจำกัด peak spreading)
+BPR,0.15/4.0,ค่ามาตรฐาน HCM
+PCU,"{'car': 1.0, 'motorcycle': 0.33, 'bus': 2.5, 'truck_small': 1.5, 'truck_large': 2.5}",มาตรฐาน
+OCC (คน/คัน),"{'car': 1.5, 'motorcycle': 1.2, 'bus': 40.0}",author-defined
+SPECIAL_ATTR,"{'ตำบลราชาเทวะ': 150000.0, 'แขวงสนามบิน': 80000.0, 'แขวงคลองเตย': 30000.0}",author-defined (สนามบิน/ท่าเรือ)
+tolls.csv,9 สายทาง,author-defined จากประกาศ กทพ./ทล. (ค่าเฉลี่ยต่อสาย)
+transit_lines.csv,10 สาย,author-defined จากตารางเดินรถ/ค่าโดยสารผู้ให้บริการ
+rail_ridership_targets.csv,8 กลุ่ม,author-defined จากตัวเลขเผยแพร่ ~2567
+bmr_mode_share_targets.csv,4 โหมด,author-defined จากรายงาน สนข./OTP
+WorldPop pop BMR,21.6M,WorldPop 2020 constrained (สูงกว่าทะเบียน ~11M — จดข้อจำกัด)

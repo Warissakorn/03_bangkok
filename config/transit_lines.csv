@@ -1,0 +1,11 @@
+line_id,name_th,mode,match_pattern,speed_kmh,headway_peak_min,fare_base_thb,fare_per_km_thb,fare_cap_thb,n_stations_expect,color
+BTS_SUK,BTS สายสุขุมวิท,subway,Sukhumvit|สุขุมวิท,35,4,17,2.5,62,47,#7dc242
+BTS_SIL,BTS สายสีลม,subway,Silom|สีลม,35,4,17,2.5,62,14,#00817e
+MRT_BLUE,MRT สายเฉลิมรัชมงคล (น้ำเงิน),subway,Blue|น้ำเงิน|เฉลิมรัชมงคล,35,5,17,2.5,45,38,#1e4f9c
+MRT_PURPLE,MRT สายฉลองรัชธรรม (ม่วง),subway,Purple|ม่วง|ฉลองรัชธรรม,35,8,14,2.5,42,16,#76232f
+ARL,รถไฟฟ้าแอร์พอร์ต เรล ลิงก์,rail,Airport Rail Link|ARL|แอร์พอร์ต|เชื่อมท่าอากาศยาน|AERA,60,12,15,3.0,45,8,#ed1c24
+RED_DARK,รถไฟฟ้าชานเมืองสายสีแดงเข้ม (ธานีรัถยา),rail,Dark Red|แดงเข้ม|ธานีรัถยา,60,15,12,3.0,42,10,#8b0000
+RED_LIGHT,รถไฟฟ้าชานเมืองสายสีแดงอ่อน (นครวิถี),rail,Light Red|แดงอ่อน|นครวิถี,60,25,12,3.0,42,4,#e75480
+PINK,รถไฟฟ้าสายสีชมพู (monorail),monorail,Pink|ชมพู,35,6,15,2.5,45,30,#e91e8c
+YELLOW,รถไฟฟ้าสายสีเหลือง (monorail),monorail,Yellow|เหลือง,35,6,15,2.5,45,23,#f7d117
+GOLD,รถไฟฟ้าสายสีทอง,monorail,Gold Line|สายสีทอง,25,8,16,0.0,16,3,#b8860b

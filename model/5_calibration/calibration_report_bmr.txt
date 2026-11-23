@@ -1,0 +1,4 @@
+=== BMR assignment (final) vs AADT 2569 | in-BMR=111 snapped=105 ===
+TOTAL : k=1.588 GEH<5=1.0% GEH<10=1.9% medGEH=177.4 R2=-0.143 RMSE=89745
+PAX   : k=1.366 GEH<5=3.8% GEH<10=6.7% medGEH=121.7 R2=-0.143 RMSE=52055
+FRG   : k=1.762 GEH<5=0.0% GEH<10=0.0% medGEH=163.0 R2=-0.152 RMSE=50921

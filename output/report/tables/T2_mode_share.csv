@@ -1,0 +1,5 @@
+mode,share_model,share_target
+car,0.4198,0.43
+motorcycle,0.2651,0.26
+bus,0.2345,0.23
+rail_transit,0.0806,0.08

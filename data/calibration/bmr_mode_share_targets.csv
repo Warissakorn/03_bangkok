@@ -1,0 +1,5 @@
+mode,share,source
+car,0.43,author-defined จากรายงานสำรวจการเดินทาง สนข./OTP เขต กทม.-ปริมณฑล (ไม่มีแหล่ง machine-readable; ค่าประมาณ)
+motorcycle,0.26,author-defined (รวมวินรับจ้าง)
+bus,0.23,author-defined (รถเมล์+สองแถว+รถตู้)
+rail_transit,0.08,author-defined (รถไฟฟ้าทุกระบบ ~1.5-1.7 ล้านเที่ยว/วัน จากทริปเครื่องยนต์ ~20 ล้าน)

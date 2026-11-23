@@ -1,0 +1,9 @@
+group_id,lines,ridership_daily,source
+BTS,BTS_SUK;BTS_SIL,620000,ตัวเลขเผยแพร่ BTSC ~2567 (author-defined; ช่วง 600-650k)
+MRT_BLUE,MRT_BLUE,420000,ตัวเลขเผยแพร่ MRTA/BEM ~2567 (400-420k)
+MRT_PURPLE,MRT_PURPLE,65000,ตัวเลขเผยแพร่ MRTA ~2567
+ARL,ARL,65000,ตัวเลขเผยแพร่ SRTET ~2567
+RED,RED_DARK;RED_LIGHT,30000,ตัวเลขเผยแพร่ SRT ~2567
+PINK,PINK,55000,ตัวเลขเผยแพร่ NBM ~2567
+YELLOW,YELLOW,40000,ตัวเลขเผยแพร่ EBM ~2567
+GOLD,GOLD,9000,ตัวเลขเผยแพร่ KT ~2567

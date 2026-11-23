@@ -1,0 +1,9 @@
+__pycache__/
+*.py[cod]
+*.log
+/output/_chain.done
+*.gpkg-shm
+*.gpkg-wal
+*.gpkg-journal
+*.qgs~
+*.qgz~
