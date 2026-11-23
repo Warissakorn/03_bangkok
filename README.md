@@ -19,7 +19,7 @@ Subarea multimodal 4-step model ของ BMR 6 จังหวัด พัฒ�
 | 07 | 07_od_cost.py | เมทริกซ์เวลาถนน 431+74 | _07.log |
 | 08 | 08_distribution.py | gravity I-I | _08.log |
 | 09 | 09_mode_choice.py | MNL 4 โหมด (รวม rail_transit) | _09.log |
-| 10 | 10_assignment.py | MSA 4 components + โหลดรถไฟฟ้า + validation | _10.log |
+| 10 | 10_assignment.py | Frank–Wolfe 4 components + โหลดรถไฟฟ้า + validation | _10.log |
 | 11 | 11_calibrate.py | β grid + k-scale + ASC fit → calibrated_params.py | _11.log |
 | 08-09 | (รันซ้ำ) | ด้วยค่า calibrated | |
 | 12 | 12_final_assignment.py | final run + validation | _12.log |
@@ -35,8 +35,8 @@ Subarea multimodal 4-step model ของ BMR 6 จังหวัด พัฒ�
 
 ## หลักออกแบบที่สืบทอดจาก 02
 
-- engine `scripts/lib/transport_graph.py`, `lib/passign.py` = **copy แช่แข็ง** จาก 02
-  (ส่วนขยายใหม่อยู่ `lib/transit_graph.py`, `lib/cordon.py`)
+- `scripts/lib/transport_graph.py` และ `lib/passign.py` ต่อยอดจาก 02
+  เพื่อให้การหาเส้นทางและการลงปริมาณรถใช้ต้นทุนและช่วงถนนเดียวกัน
 - ทุกสคริปต์เขียน log + success marker ก่อน exitQgis (teardown segfault ไม่กระทบผล)
 - additivity: Σ flow components = total เป๊ะ (≤0.01%) — ใช้ตรวจทุก assignment
 

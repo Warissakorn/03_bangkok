@@ -6,18 +6,18 @@ Subarea 4-step model ของกรุงเทพฯ-ปริมณฑล 6 �
 
 ## 0. โครงข่าย
 
-**ถนน** (script 03): OSM unclassified ขึ้นไป (~50.3k เส้น; ไม่รวม residential —
-ข้อจำกัด RAM + โซนระดับแขวงถือว่าซอยเป็น access ภายในโซน) กราฟ directed มี noding
-ที่ T-junction (`build_road_graph` ของ 02) — 53,905 nodes / 66,911 edges
+**ถนน** (script 01, 03, 03_road_controls): OSM unclassified ขึ้นไป และเพิ่มถนนท้องถิ่นได้
+ด้วย `--include-local-roads` กราฟแบ่งช่วงถนนที่จุดร่วมตามระดับทาง และเก็บทิศทางเดินรถ
+รวมถึงทิศย้อนแนวพิกัด การหาเส้นทางเลือกช่วงที่ต้นทุนต่ำสุดเมื่อมีถนนเชื่อมโหนดคู่เดียวกัน
+ข้อจำกัดการเลี้ยวที่จับคู่ได้ใช้สถานะของช่วงถนนก่อนหน้า รวมถึงลำดับช่วงถนนผ่านแยกแบบ via-way
 
-**ค่าผ่านทาง**: แปลงเป็น generalized cost ผ่าน "ความเร็วประสิทธิผล"
+**ค่าผ่านทางและความแออัด** รวมกันเป็นต้นทุนเทียบเท่านาที
 ```
-toll_min_pkm = (toll_THB / VOT_GEN) / ความยาวสายทาง_km        (เกลี่ยต่อ กม.)
-v_eff = 1 / (1/v_จริง + toll_min_pkm/60)                       (กม./ชม.)
+toll_minutes = (toll_THB / VOT_GEN) × edge_distance / facility_distance
+link_cost = free_flow_time × (1 + alpha × (volume / capacity)^beta) + toll_minutes
 ```
-ถูกต้องภายใต้การ split edge เพราะทั้งสองเทอมเป็นต่อ-กม.; BPR คูณ toll ด้วย congestion
-factor เล็กน้อย (ดู LIMITATIONS §โมเดล) — นี่คือกลไกหลักที่ทำให้ทางด่วนได้ flow
-(โมเดลประเทศ: โซนอำเภอหยาบ → ทางด่วนเมือง flow=0)
+เวลารอสัญญาณไฟคงที่เป็นต้นทุนเพิ่มของทิศทางที่จับคู่ได้เมื่อกำหนด
+`ROAD_SIGNAL_DELAY_SECONDS` ค่าตั้งต้นเป็นศูนย์จนมีข้อมูลประกอบ
 
 **รถไฟฟ้า** (script 04, `lib/transit_graph.py`): 10 สายจาก OSM route relations
 (กรองชนิด route ต่อโหมด กันรถรางประวัติศาสตร์/SRT intercity) — track graph ต่อสาย
@@ -73,10 +73,11 @@ external matrices เป็น PCU คงที่ ข้าม distribution/mod
 
 ## 5. Assignment (script 10/12)
 
-Multi-path per-component MSA 8 รอบ (กลไกเดียวกับ 14 ของ 02) 4 components:
-d2d_pax (car/mc/bus → PCU ด้วย OCC), d2d_frg (×FAC_FRG_ROAD), ext_pax, ext_frg
-— peak = รายวัน×K(0.09), BPR α=0.15 β=4 บน t0 ที่รวมค่าผ่านทาง, ขนาน 6 workers
-(`lib/passign.py`) — **Σ components = total เป๊ะ (additivity ≤0.01%)**
+Frank–Wolfe ลงปริมาณรวมสี่องค์ประกอบ ได้แก่ d2d_pax (car/mc/bus → PCU ด้วย OCC),
+d2d_frg (×FAC_FRG_ROAD), ext_pax และ ext_frg ใช้ peak = รายวัน×K(0.09)
+และ BPR α=0.15 β=4 กับเวลาเดินทาง ขณะที่ค่าผ่านทางและเวลารอคงที่
+แต่ละรอบหาเส้นทางต้นทุนต่ำสุดและหา step size จากการเปลี่ยนต้นทุนรวม เป้าตั้งต้นของ
+relative cost gap คือ 2% โดยจำกัดที่ 24 รอบตรวจ ผลรวมองค์ประกอบเท่ากับปริมาณรวม
 รถไฟฟ้า: AON `rail_od` บน transit graph → โหลดต่อช่วง + boardings ต่อสาย
 
 ## 6. Calibration (script 11)
@@ -97,10 +98,10 @@ D_period = day_factor × (s_out × D + s_ret × Dᵀ)     (รายชั่ว
 - ทิศทาง: เช้า s_out (บ้าน→กิจกรรม) หนัก, เย็นสลับผ่าน transpose;
   external มีทิศในตัว (I-E=ออก, E-I=เข้า) → เช้า E-I หนัก, เย็น I-E หนัก,
   ศุกร์เย็น I-E สูงสุด (ออกต่างจังหวัด)
-- ไม่ใช้ K_FACTOR — demand เป็นรายชั่วโมงตรง, MSA + BPR ต่อช่วง (ความแออัด
+- ไม่ใช้ K_FACTOR — demand เป็นรายชั่วโมงตรง, Frank–Wolfe + BPR ต่อช่วง (ความแออัด
   เช้า-เย็นคนละทิศจริง), รถไฟฟ้าโหลดราย period ด้วยสัดส่วนเดียวกัน
 - **factor ทั้งหมดใน `config/time_periods.csv` เป็น author-defined** (ไม่มีข้อมูลนับ
-  รายชั่วโมง/รายวันใน repo; AADT เป็นค่าเฉลี่ยรายปี) — mode split คงที่จากรายวัน
+  รายชั่วโมง/รายวันสำหรับประมาณ factor โดยตรง; AADT เป็นค่าเฉลี่ยรายปี) — mode split คงที่จากรายวัน
 - ตรวจ: additivity ต่อช่วง, Σ(day_factor ถ่วงจำนวนวัน)/7 ≈ 1.003
 
 ## 8. เกณฑ์ตรวจรับ
