@@ -39,7 +39,7 @@ def find_cordon_edges(G, inside):
 def cluster_stations(cross, G, feat_attr, major_speed=55.0, cluster_m=500.0):
     """จัดกลุ่มจุดข้ามเป็นสถานี external
     cross: จาก find_cordon_edges; feat_attr(e) -> (name, ref, highway) ของ edge
-    คืน (stations, event) โดย stations = list dict, event = {(a,b):(typ, s_idx)}"""
+    คืน (stations, event) โดย stations = list dict, event = {(edge,a,b):(typ, s_idx)}"""
     # จุดข้าม = กึ่งกลาง edge
     uniq_e = sorted({c[0] for c in cross})
     exy = {}
@@ -77,7 +77,7 @@ def cluster_stations(cross, G, feat_attr, major_speed=55.0, cluster_m=500.0):
     sid2idx = {s['sid']: i for i, s in enumerate(stations)}
     event = {}
     for e, a, b, typ in cross:
-        event[(a, b)] = (typ, sid2idx[e2st[e]])
+        event[(e, a, b)] = (typ, sid2idx[e2st[e]])
     return stations, event
 
 
@@ -131,7 +131,14 @@ def trace_pass(G, costs, demands, event, inside, accum, batch=40):
     csr = G.rebuild_csr(costs)
     K = len(demands)
     origins = sorted(set().union(*[set(d.keys()) for d in demands]))
-    ev_items = list(event.items())
+    ev_items = []
+    for key, value in event.items():
+        if len(key) == 2:
+            ev_items.append((key, value))
+        else:
+            edge, a, b = key
+            if G.edge_of.get((a, b)) == edge:
+                ev_items.append(((a, b), value))
     ea = np.array([k[0] for k, _ in ev_items], np.int64)
     eb = np.array([k[1] for k, _ in ev_items], np.int64)
     et = np.array([1 if v[0] == 'in' else 0 for _, v in ev_items], np.int32)

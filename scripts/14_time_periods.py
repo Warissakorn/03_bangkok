@@ -13,6 +13,8 @@ out: model/4_trip_assignment/period_{PID}.gpkg (vol_hr, voc),
      output/report/figures/{F7_wd_am.png, F8_wd_pm.png}
 log -> output/_14.log ; รันผ่าน qpy.bat (background ~3-4 ชม. ที่ 4 workers)
 """
+import argparse
+import hashlib
 import os, sys, csv, json, traceback
 import numpy as np
 P03 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -72,21 +74,23 @@ def make_layout(project, title, layers, extent, out_png, legend_layers=None, dpi
     exp.exportToImage(out_png, st)
     log('figure:', os.path.basename(out_png))
 
-def main():
-    from qgis.core import (QgsApplication, QgsVectorLayer, QgsProject, QgsGeometry,
+def main(selected_periods=None):
+    from qgis.core import (QgsVectorLayer, QgsProject, QgsGeometry,
         QgsPointXY, QgsProject, QgsCoordinateTransform, QgsCoordinateReferenceSystem,
         QgsSpatialIndex, QgsFeature, QgsGraduatedSymbolRenderer, QgsClassificationQuantile,
         QgsGradientColorRamp, QgsLineSymbol)
     from qgis.PyQt.QtGui import QColor
     import processing
     from processing.core.Processing import Processing
-    from lib.transport_graph import build_road_graph, write_flow_gpkg
+    from lib.transport_graph import write_flow_gpkg
     from lib import transit_graph as tg
     from lib.params import load
+    from lib.road_pipeline import load_bmr_graph, read_ties, sha256, write_json
+    from lib.road_equilibrium import equilibrate_road
     import lib.passign as passign
     import multiprocessing as _mp2
     mp = load()
-    app = QgsApplication([], False); app.initQgis(); Processing.initialize()
+    Processing.initialize()
     log('params calibrated:', mp.CALIBRATED)
     M = lambda *p: os.path.join(P03, 'model', *p)
     RT = os.path.join(P03, 'output', 'report', 'tables')
@@ -98,17 +102,21 @@ def main():
         for k in ('day_factor', 'pax_out', 'pax_ret', 'frg_share',
                   'ie_share', 'ei_share', 'ee_share'):
             p[k] = float(p[k])
+    if selected_periods:
+        requested = set(selected_periods)
+        unknown = requested - {p['period_id'] for p in periods}
+        if unknown:
+            raise ValueError(f'Unknown periods: {sorted(unknown)}')
+        periods = [p for p in periods if p['period_id'] in requested]
     log('periods:', len(periods))
 
     # ── กราฟ + ties ──
     net = QgsVectorLayer(os.path.join(P03, 'data', 'network', 'network_bmr.gpkg') +
                          '|layername=network_bmr', 'n', 'ogr')
-    G = build_road_graph(net, directed=True)
-    t0 = G.Ec.copy(); cap_hr = G.Ecap_hr.copy()
+    G = load_bmr_graph(P03, net, mp, log)
+    cap_hr = G.Ecap_hr.copy()
     log('graph: %d nodes %d edges' % (G.nN, G.nE))
-    ties = {}
-    for r in csv.DictReader(open(M('2_trip_distribution', 'ties.csv'), encoding='utf-8')):
-        ties[int(r['id'])] = int(r['node'])
+    ties = read_ties(P03, G, require_demand=True)
 
     # ── demand รายวัน (node-keyed) ──
     def add(dem, o, d, v):
@@ -158,7 +166,7 @@ def main():
     rail_d_T = {(b, a): v for (a, b), v in rail_d.items()}
 
     pool = _mp2.Pool(mp.N_WORKERS, initializer=passign.init,
-                     initargs=(G.Eu, G.Ev, G.Eoneway, G.edge_of, G.nN, G.nE, G.directed))
+                     initargs=(G.Eu, G.Ev, G.Eoneway, G.edge_of, G.nN, G.nE, G.directed, G.turn_model))
 
     # screenline เจ้าพระยา
     wp = [(100.494, 13.910), (100.513, 13.827), (100.490, 13.770),
@@ -173,18 +181,30 @@ def main():
     sl_edges = [fid - 1 for fid in eidx.intersects(sl.boundingBox())
                 if G.Eg[fid - 1].intersects(sl)]
 
-    # ── loop ราย period (resume: ข้ามช่วงที่มี checkpoint + gpkg แล้ว) ──
+    # Checkpoint depends on graph, demand, parameters and the period definition.
+    shared_inputs = [
+        M('3_mode_choice', name) for name in ('mode_split_passenger.csv', 'mode_split_freight.csv', 'rail_od.csv')
+    ] + [M('0_external', name) for name in ('ext_zone_ie.csv', 'ext_zone_ei.csv', 'ext_ee.csv')]
+    shared_inputs.extend(os.path.join(P03, 'data', 'transit', name) for name in (
+        'rail_lines_raw.gpkg', 'rail_routes_raw.gpkg', 'rail_stations_raw.gpkg',
+    ))
+    shared_inputs.append(os.path.join(P03, 'config', 'transit_lines.csv'))
+    shared_signature = [G.road_signature, [sha256(f) for f in shared_inputs], prm,
+                        mp.BPR_ALPHA, mp.BPR_BETA, mp.ROAD_EQ_ITER, mp.ROAD_EQ_GAP, mp.PCU, mp.OCC,
+                        mp.FAC_FRG_ROAD, mp.EXT_SCALE_PAX, mp.EXT_SCALE_FRG]
     stats = {}
     if os.path.exists(STATS_JSON):
-        stats = json.load(open(STATS_JSON, encoding='utf-8'))
-        log('resume: checkpoint มีอยู่ %d ช่วง' % len(stats))
+        with open(STATS_JSON, encoding='utf-8') as fh:
+            stats = json.load(fh)
     for p in periods:
         pid = p['period_id']; df = p['day_factor']
         gp = M('4_trip_assignment', 'period_%s.gpkg' % pid)
         gt = M('4_trip_assignment', 'transit_period_%s.gpkg' % pid)
-        do_road = not os.path.exists(gp)
-        if pid in stats and not do_road and os.path.exists(gt):
-            log('=== %s: เสร็จแล้ว (checkpoint) ข้าม ===' % pid)
+        signature = hashlib.sha256(json.dumps([shared_signature, p], sort_keys=True).encode()).hexdigest()
+        if (stats.get(pid, {}).get('signature') == signature
+                and os.path.isfile(gp) and os.path.isfile(gt)
+                and stats[pid].get('files') == [sha256(gp), sha256(gt)]):
+            log('=== %s: checkpoint ตรงกับอินพุต ข้าม ===' % pid)
             continue
         log('=== %s (%s) ===' % (pid, p['name_th']))
         pax_p = merge_dem(scale_dem(d2d_pax, df * p['pax_out']),
@@ -200,40 +220,19 @@ def main():
         dems = [pax_p, frg_p, ext_pax_p, ext_frg_p]
         dtot = [tot(d) for d in dems]
         log('  demand PCU/hr: pax=%.0f frg=%.0f ext_pax=%.0f ext_frg=%.0f' % tuple(dtot))
-        if do_road:
-            xk = passign.run_assign(pool, mp.N_WORKERS, t0, dems)
-            totf = np.zeros(G.nE)
-            for x in xk: totf += x
-            for n in range(2, mp.EQ_ITER + 1):
-                t = t0 * (1.0 + mp.BPR_ALPHA * np.power(
-                    np.maximum(totf, 0) / np.maximum(cap_hr, 1), mp.BPR_BETA))
-                yk = passign.run_assign(pool, mp.N_WORKERS, t, dems)
-                xk = [xk[i] + (1.0 / n) * (yk[i] - xk[i]) for i in range(len(xk))]
-                totf = np.zeros(G.nE)
-                for x in xk: totf += x
-            addv = 100 * abs(sum(x.sum() for x in xk) - totf.sum()) / max(totf.sum(), 1)
-            voc = totf / np.maximum(cap_hr, 1)
-            nlk = write_flow_gpkg(G, {'vol_hr': totf, 'voc': voc},
-                                  M('4_trip_assignment', 'period_%s.gpkg' % pid),
-                                  'period_%s' % pid)
-            vkt = float((totf * G.Elen / 1000.0).sum())
-            slv = float(sum(totf[e] for e in sl_edges))
-            n_cong = int((voc > 0.9).sum())
-        else:
-            # road เสร็จจาก run ก่อน (ไม่มี checkpoint) — อ่านสถิติจาก gpkg
-            log('  road มีแล้ว — อ่านสถิติจาก gpkg (additivity ยืนยันใน log run ก่อน)')
-            lyr = QgsVectorLayer(gp + '|layername=period_%s' % pid, 'p', 'ogr')
-            nlk = lyr.featureCount()
-            vkt = 0.0; slv = 0.0; n_cong = 0
-            slbb = sl.boundingBox()
-            for f in lyr.getFeatures():
-                v = f['vol_hr'] or 0.0
-                g = f.geometry()
-                vkt += v * g.length() / 1000.0
-                if (f['voc'] or 0) > 0.9: n_cong += 1
-                if g.boundingBox().intersects(slbb) and g.intersects(sl):
-                    slv += v
-            addv = 0.0
+        xk, gap = equilibrate_road(
+            G, lambda costs: passign.run_assign(pool, mp.N_WORKERS, costs, dems, measure_delay=True),
+            mp.BPR_ALPHA, mp.BPR_BETA, mp.ROAD_EQ_ITER, mp.ROAD_EQ_GAP, log,
+        )
+        totf = sum(xk)
+        addv = 100 * abs(sum(x.sum() for x in xk) - totf.sum()) / max(totf.sum(), 1)
+        voc = totf / np.maximum(cap_hr, 1)
+        nlk = write_flow_gpkg(G, {'vol_hr': totf, 'voc': voc},
+                              M('4_trip_assignment', 'period_%s.gpkg' % pid),
+                              'period_%s' % pid)
+        vkt = float((totf * G.Elen / 1000.0).sum())
+        slv = float(sum(totf[e] for e in sl_edges))
+        n_cong = int((voc > 0.9).sum())
         log('  links=%d additivity=%.4f%% VKT=%.0f screenline=%.0f PCU/hr voc>0.9=%d'
             % (nlk, addv, vkt, slv, n_cong))
 
@@ -263,17 +262,21 @@ def main():
         if os.path.exists(outp): os.remove(outp)
         o = QgsVectorFileWriter.SaveVectorOptions(); o.driverName = 'GPKG'
         o.layerName = 'transit_period_%s' % pid
-        QgsVectorFileWriter.writeAsVectorFormatV3(lyr, outp,
-                                                  QgsCoordinateTransformContext(), o)
+        result = QgsVectorFileWriter.writeAsVectorFormatV3(lyr, outp, QgsCoordinateTransformContext(), o)
+        if result[0] != QgsVectorFileWriter.NoError:
+            raise RuntimeError(f'Could not write {outp}: {result[1]}')
         log('  transit boardings=%.0f/hr' % sum(board.values()))
-        stats[pid] = {'name': p['name_th'], 'demand': round(sum(dtot)),
+        stats[pid] = {'signature': signature, 'files': [sha256(gp), sha256(gt)], 'name': p['name_th'], 'demand': round(sum(dtot)),
                       'vkt': round(vkt), 'links': nlk, 'screenline': round(slv),
                       'n_cong': n_cong, 'boardings': round(sum(board.values())),
-                      'additivity': round(addv, 4),
+                      'additivity': round(addv, 4), 'road_relative_gap': gap,
                       'board': {k: round(v, 1) for k, v in board.items()}}
-        with open(STATS_JSON, 'w', encoding='utf-8') as fh:
-            json.dump(stats, fh, ensure_ascii=False)   # checkpoint หลังทุกช่วง
+        write_json(STATS_JSON, stats)
     pool.close(); pool.join()
+
+    if selected_periods:
+        log('14_PERIODS WRITTEN')
+        return
 
     # ── T7 / T7b (จาก checkpoint ครบทุกช่วง) ──
     with open(os.path.join(RT, 'T7_time_periods.csv'), 'w', newline='',
@@ -325,13 +328,22 @@ def main():
         make_layout(proj, ttl, [l, taz], taz.extent(), os.path.join(RF, fig),
                     legend_layers=[l])
     log('14_PERIODS WRITTEN')
-    app.exitQgis(); log('DONE')
 
 if __name__ == '__main__':
     import multiprocessing as _mpmain
     _mpmain.freeze_support()
     LOG = open(os.path.join(P03, 'output', '_14.log'), 'w', encoding='utf-8')
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--period', action='append', help='Run only this period ID; repeat to select multiple')
+    args = parser.parse_args()
+    from qgis.core import QgsApplication
+    app = QgsApplication([], False)
+    app.initQgis()
     try:
-        main()
+        main(args.period)
     except Exception:
         log('ERR', traceback.format_exc())
+        raise
+    finally:
+        LOG.close()
+        app.exitQgis()

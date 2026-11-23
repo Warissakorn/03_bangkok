@@ -26,8 +26,9 @@ SNAP_SPD_MIN = 48.0   # snap AADT เฉพาะ edge ความเร็ว 
 def main():
     from qgis.core import (QgsApplication, QgsVectorLayer, QgsSpatialIndex, QgsFeature,
                            QgsGeometry)
-    from lib.transport_graph import build_road_graph, gravity_furness, fit_stats
+    from lib.transport_graph import gravity_furness, fit_stats
     from lib import transit_graph  # noqa (ensure importable)
+    from lib.road_pipeline import load_bmr_graph, read_ties
     import lib.passign as passign
     import multiprocessing as _mp2
     import model_params as mp    # ฐานเสมอ (ไม่ override)
@@ -37,12 +38,10 @@ def main():
     # ── inputs ──
     net = QgsVectorLayer(os.path.join(P03, 'data', 'network', 'network_bmr.gpkg') +
                          '|layername=network_bmr', 'n', 'ogr')
-    G = build_road_graph(net, directed=True)
+    G = load_bmr_graph(P03, net, mp, log)
     t0 = G.Ec.copy()
     log('graph: %d nodes %d edges' % (G.nN, G.nE))
-    ties = {}
-    for r in csv.DictReader(open(M('2_trip_distribution', 'ties.csv'), encoding='utf-8')):
-        ties[int(r['id'])] = int(r['node'])
+    ties = read_ties(P03, G, require_demand=False)
     tg = {}
     for r in csv.DictReader(open(M('1_trip_generation', 'zone_tripgen.csv'), encoding='utf-8')):
         tg[int(r['zone_id'])] = r
@@ -115,7 +114,7 @@ def main():
     log('grid demands: %d (pax %d + frg %d + ext 2)' % (len(dems), len(GRID_BP), len(GRID_BF)))
 
     pool = _mp2.Pool(mp.N_WORKERS, initializer=passign.init,
-                     initargs=(G.Eu, G.Ev, G.Eoneway, G.edge_of, G.nN, G.nE, G.directed))
+                     initargs=(G.Eu, G.Ev, G.Eoneway, G.edge_of, G.nN, G.nE, G.directed, G.turn_model))
     fls = passign.run_assign(pool, mp.N_WORKERS, t0, dems)   # AON free-flow (จัดอันดับ)
     pool.close(); pool.join()
     fl_pax = fls[:len(GRID_BP)]; fl_frg = fls[len(GRID_BP):len(GRID_BP) + len(GRID_BF)]

@@ -22,3 +22,6 @@ if __name__ == '__main__':
         m10.run('final')
     except Exception:
         m10.log('ERR', traceback.format_exc())
+        raise
+    finally:
+        m10.LOG.close()

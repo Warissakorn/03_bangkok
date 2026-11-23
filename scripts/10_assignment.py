@@ -60,27 +60,36 @@ def build_demands(mp, ties):
             [d2d_pax, d2d_frg, ext_pax, ext_frg])
 
 def run(tag, out_prefix=''):
-    """แกนหลัก — เรียกซ้ำได้จาก 12 (tag ใส่ในรายงาน)"""
-    from qgis.core import QgsApplication, QgsVectorLayer
-    import processing
+    """Run the assignment with a QGIS runtime scoped beyond its layers."""
+    from qgis.core import QgsApplication
     from processing.core.Processing import Processing
-    from lib.transport_graph import build_road_graph, write_flow_gpkg
+
+    app = QgsApplication([], False)
+    app.initQgis()
+    Processing.initialize()
+    try:
+        _run(tag, out_prefix)
+    finally:
+        app.exitQgis()
+
+
+def _run(tag, out_prefix):
+    from qgis.core import QgsVectorLayer
+    from lib.transport_graph import write_flow_gpkg
     from lib import transit_graph as tg
+    from lib.road_pipeline import load_bmr_graph, read_ties
+    from lib.road_equilibrium import equilibrate_road
     import lib.passign as passign
     import multiprocessing as _mp2
     mp, calibrated = load_params()
-    app = QgsApplication([], False); app.initQgis(); Processing.initialize()
     log('params calibrated:', calibrated)
 
     net = QgsVectorLayer(os.path.join(P03, 'data', 'network', 'network_bmr.gpkg') +
                          '|layername=network_bmr', 'n', 'ogr')
-    G = build_road_graph(net, directed=True)
-    t0 = G.Ec.copy(); cap_hr = G.Ecap_hr.copy()
+    G = load_bmr_graph(P03, net, mp, log)
+    cap_hr = G.Ecap_hr.copy()
     log('graph: %d nodes %d edges' % (G.nN, G.nE))
-    ties = {}
-    for r in csv.DictReader(open(os.path.join(P03, 'model', '2_trip_distribution',
-                                              'ties.csv'), encoding='utf-8')):
-        ties[int(r['id'])] = int(r['node'])
+    ties = read_ties(P03, G, require_demand=True)
     names, dems = build_demands(mp, ties)
     for nm, d in zip(names, dems):
         tot = sum(v for dd in d.values() for v in dd.values())
@@ -89,22 +98,16 @@ def run(tag, out_prefix=''):
             for dem in dems]
 
     pool = _mp2.Pool(mp.N_WORKERS, initializer=passign.init,
-                     initargs=(G.Eu, G.Ev, G.Eoneway, G.edge_of, G.nN, G.nE, G.directed))
+                     initargs=(G.Eu, G.Ev, G.Eoneway, G.edge_of, G.nN, G.nE, G.directed, G.turn_model))
     def total_of(xs):
         s = np.zeros(G.nE)
         for a in xs: s += a
         return s
-    xk = passign.run_assign(pool, mp.N_WORKERS, t0, peak)
+    xk, _ = equilibrate_road(
+        G, lambda costs: passign.run_assign(pool, mp.N_WORKERS, costs, peak, measure_delay=True),
+        mp.BPR_ALPHA, mp.BPR_BETA, mp.ROAD_EQ_ITER, mp.ROAD_EQ_GAP, log,
+    )
     tot = total_of(xk)
-    log('iter 1 maxpeak=%.0f' % tot.max())
-    for n in range(2, mp.EQ_ITER + 1):
-        t = t0 * (1.0 + mp.BPR_ALPHA * np.power(np.maximum(tot, 0) /
-                                                np.maximum(cap_hr, 1), mp.BPR_BETA))
-        yk = passign.run_assign(pool, mp.N_WORKERS, t, peak)
-        xk = [xk[i] + (1.0 / n) * (yk[i] - xk[i]) for i in range(len(xk))]
-        tot = total_of(xk)
-        gap = np.abs(total_of(yk) - tot).sum() / max(tot.sum(), 1)
-        log('iter %d gap=%.4f maxpeak=%.0f' % (n, gap, tot.max()))
     pool.close(); pool.join()
 
     flows = [x / mp.K_FACTOR for x in xk]
@@ -214,8 +217,11 @@ def run(tag, out_prefix=''):
                    st_t['k'], st_t['geh5'], st_t['geh10'], st_t['median_geh'], st_t['r2'], st_t['rmse'],
                    st_p['k'], st_p['geh5'], st_p['geh10'], st_p['median_geh'], st_p['r2'], st_p['rmse'],
                    st_f['k'], st_f['geh5'], st_f['geh10'], st_f['median_geh'], st_f['r2'], st_f['rmse']))
-        open(M5('calibration_report_bmr.txt'), 'w', encoding='utf-8').write(rep)
-        log(rep)
+    else:
+        rep = 'AADT unavailable or no stations matched the rebuilt graph; GEH not evaluated.\n'
+    with open(M5('calibration_report_bmr.txt'), 'w', encoding='utf-8') as report:
+        report.write(rep)
+    log(rep)
 
     # ── expressway ต้องมี flow (โจทย์หลักที่แก้จากโมเดลประเทศ) ──
     mw_edges = set()
@@ -256,7 +262,7 @@ def run(tag, out_prefix=''):
     log('screenline เจ้าพระยา: %d links, %.0f PCU/วัน (สองทิศรวม)' % (cross_n, cross_v))
 
     log('10_ASSIGN %s WRITTEN' % tag)
-    app.exitQgis(); log('DONE')
+    log('DONE')
 
 if __name__ == '__main__':
     import multiprocessing as _mpmain

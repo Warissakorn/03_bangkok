@@ -40,6 +40,39 @@ Subarea multimodal 4-step model ของ BMR 6 จังหวัด พัฒ�
 - ทุกสคริปต์เขียน log + success marker ก่อน exitQgis (teardown segfault ไม่กระทบผล)
 - additivity: Σ flow components = total เป๊ะ (≤0.01%) — ใช้ตรวจทุก assignment
 
+## สร้างและตรวจโครงข่ายถนน
+
+รันในสำเนาโครงการจาก Windows Command Prompt โดยปิดโครงการใน QGIS หากเปิดเลเยอร์ไฟล์เดิมอยู่ ตั้ง `BMR_QGIS_HOME` ให้ตรงกับไดเรกทอรี QGIS และ `BMR_P02` ให้ชี้ไปที่โมเดลประเทศ ขั้นสร้างข้อจำกัดการเลี้ยวใช้ Python ที่ติดตั้งแพ็กเกจ `osmium` ส่วนขั้น 01, 03 และ 07 เป็นต้นไปใช้ Python ของ QGIS
+
+```bat
+set "BMR_QGIS_HOME=C:\Program Files\QGIS 3.44.7"
+set "BMR_P02=D:\projects\02_thailand_transport"
+set "BMR_PBF=D:\data\thailand-latest.osm.pbf"
+call scripts\qpy.bat scripts\01_extract_osm.py --roads-only --include-local-roads --pbf "%BMR_PBF%"
+call scripts\qpy.bat scripts\03_network.py
+python scripts\03_road_controls.py --pbf "%BMR_PBF%"
+call scripts\qpy.bat scripts\07_od_cost.py
+call scripts\qpy.bat scripts\08_distribution.py
+call scripts\qpy.bat scripts\09_mode_choice.py
+call scripts\qpy.bat scripts\12_final_assignment.py
+call scripts\qpy.bat scripts\14_time_periods.py
+```
+
+ชุดคำสั่งใช้โซน ข้อมูลราง และเมทริกซ์เที่ยวเข้า–ออกพื้นที่จากขั้น 02 และ 04–06 ที่จัดเตรียมไว้แล้ว `--include-local-roads` เพิ่มถนนที่อยู่อาศัยที่มีชื่อหรือหมายเลข และถนนบริการบางประเภท ใช้ PBF ฉบับเดียวกันทั้งตอนสกัดถนนและข้อจำกัดการเลี้ยว ขั้น 07–09 ต้องรันใหม่หลังเปลี่ยนโครงข่ายหรือข้อจำกัด เนื่องจากเลขโหนดและต้นทุน OD อาจเปลี่ยน ขั้น 10–14 ตรวจลายเซ็นอินพุตก่อนใช้ผลเดิม หากรันเฉพาะช่วงเย็นวันศุกร์ ให้เพิ่ม `--period FR_PM` ในขั้น 14 ระบุ `--period` ซ้ำเพื่อรันหลายช่วงได้
+
+กราฟแยกทิศทางเดินรถและระดับของทางต่างระดับ แก้การเลือกถนนที่เชื่อมโหนดคู่เดียวกัน และบังคับข้อห้ามหรือข้อกำหนดให้เลี้ยวตามลำดับช่วงถนนที่จับคู่ OSM ได้ การตรวจจุดเชื่อมต่างระดับอาศัยพิกัดและแท็กระดับถนน บางจุดที่มีทางขึ้นลงซับซ้อนจึงต้องตรวจเพิ่ม รายการจำกัดเฉพาะประเภทรถ เงื่อนไขตามเวลา หรือจับคู่ไม่ได้ยังอยู่ในไฟล์ควบคุมและรายงาน `output/_road_controls_qa.json` โมเดลเก็บความจุแยกทิศทางในข้อมูลประกอบ และการคิดความแออัดยังใช้ความจุรวมบนช่วงถนนสองทิศทาง
+
+การลงปริมาณรถใช้ Frank–Wolfe แยกค่าผ่านทางออกจากผลของความแออัดต่อเวลาเดินทาง ตรวจ *relative cost gap* ใน log ก่อนใช้ผล เป้าตั้งต้นคือ 0.02 และขีดจำกัด 24 รอบตรวจ ปรับเพดานด้วย `BMR_ROAD_EQ_ITER` ค่า `ROAD_SIGNAL_DELAY_SECONDS` เริ่มที่ศูนย์จนกว่าจะมีข้อมูลเวลารอที่ตรวจสอบได้ ค่าบวกเปิดการทดลองหน่วงเวลาแบบคงที่บนแนวทางเข้าที่จับคู่สัญญาณ OSM ได้
+
+ตรวจจุดนับรถจาก [ไฟล์ Excel ของ กทม. เดือนกันยายน 2569](https://traffic.bangkok.go.th/re_intersection/intersection/2569/Sep2026.xlsx) โดยติดตั้ง `openpyxl` ใน Python ที่ใช้แปลงไฟล์
+
+```bat
+python scripts\15_validate_road_counts.py parse intersections.xlsx output/bma_counts.csv
+call scripts\qpy.bat scripts\15_validate_road_counts.py compare output/bma_counts.csv output/bma_qa --scenario Updated data/network/network_bmr.gpkg model/4_trip_assignment
+```
+
+ไฟล์ `comparison.csv` แสดงสถานะของแต่ละรายการ จุดที่เทียบได้ และความต่างระหว่างหน้าตัดทั้งสองด้าน `summary.json` แสดงการเชื่อมต่อของกราฟและตัวชี้วัดรวม เพิ่ม `--include` ตามด้วยโฟลเดอร์ QA ของรอบเก่าเพื่อเปรียบเทียบเฉพาะรายการร่วมกัน ข้อมูลนับรายทิศทาง เวลาสัญญาณไฟ และปริมาณแยกจักรยานยนต์ช่วยลดความไม่แน่นอนในการตรวจจุดนับ
+
 ## ทดลองปรับแรงดึงดูดเที่ยวผู้โดยสารด้วย OSM POI
 
 ขั้นทดลองนี้ประยุกต์การสกัดและจัดหมวด POI จากงานของ Notelaers และคณะ (2024) โดยนับสถานที่สี่กลุ่ม ได้แก่ ที่ทำงาน ค้าปลีก สุขภาพ และการศึกษา สำหรับโซนจากขั้น 02 วัตถุ OSM แบบพื้นที่ใช้จุดภายในพื้นที่ และตัดจุดที่อยู่ในพื้นที่ของสถานที่ชื่อและหมวดเดียวกัน [บทความ](https://doi.org/10.1007/s44290-024-00020-y)

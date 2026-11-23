@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# COPY จาก projects/02_thailand_transport/scripts/lib (2026-07-09) — FROZEN ห้ามแก้; ส่วนขยายอยู่ใน transit_graph.py/cordon.py
+# Based on projects/02_thailand_transport/scripts/lib (2026-07-09).
 """transport_graph — shared library ของแบบจำลอง (แทนโค้ดซ้ำใน 08b/09*/10*/11/12)
 - build_road_graph(): กราฟถนน noding ถูกต้อง (T-junction) + รองรับ one-way (directed)
 - build_simple_graph(): กราฟราง/น้ำ/อากาศ (undirected)
@@ -10,47 +10,34 @@
 import math
 import numpy as np
 from collections import defaultdict
-from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import dijkstra
 from qgis.core import (QgsVectorLayer, QgsField, QgsFeature, QgsGeometry, QgsPointXY,
     QgsVectorFileWriter, QgsCoordinateTransformContext)
 from qgis.PyQt.QtCore import QVariant
 import os, csv as _csv
+from .road_arcs import RoadArcs, edge_lookup
+from .road_tags import directional_lanes, read_road_tags, road_direction
 
 
 class Graph:
     """กราฟเครือข่าย: node coords + edge arrays + csr (directed หรือไม่ก็ได้)"""
     def __init__(self, nxy, Eu, Ev, Ec, Eg, Eoneway=None):
-        self.nxy = np.asarray(nxy, dtype=float)   # (nN,2)
-        self.Eu = np.asarray(Eu); self.Ev = np.asarray(Ev)
+        self.nxy = np.asarray(nxy, dtype=float).reshape(-1, 2)
+        self.Eu = np.asarray(Eu, dtype=np.intp)
+        self.Ev = np.asarray(Ev, dtype=np.intp)
         self.Ec = np.asarray(Ec, dtype=float)     # ต้นทุนต่อ edge (นาที)
         self.Eg = Eg                              # geometry ต่อ edge
         self.Eoneway = (np.asarray(Eoneway) if Eoneway is not None
                         else np.zeros(len(Eu), dtype=int))
         self.nN = len(self.nxy); self.nE = len(self.Eu)
         self.directed = bool(self.Eoneway.any())
-        self._build_lookup(); self.rebuild_csr(self.Ec)
-
-    def _build_lookup(self):
-        """edge_of[(u,v)] = edge index (เฉพาะทิศที่วิ่งได้; เก็บ edge ที่ cost ต่ำสุด)"""
-        self.edge_of = {}
-        for e in range(self.nE):
-            pairs = [(self.Eu[e], self.Ev[e])]
-            if not self.Eoneway[e]:
-                pairs.append((self.Ev[e], self.Eu[e]))
-            for a, b in pairs:
-                pe = self.edge_of.get((a, b))
-                if pe is None or self.Ec[e] < self.Ec[pe]:
-                    self.edge_of[(a, b)] = e
+        self._arcs = RoadArcs(self.Eu, self.Ev, self.Eoneway, self.nN)
+        self.rebuild_csr(self.Ec)
 
     def rebuild_csr(self, costs):
         """สร้าง csr ใหม่ด้วยต้นทุนที่กำหนด (ใช้ตอน equilibrium อัปเดตเวลา)"""
-        costs = np.asarray(costs, dtype=float)
-        two = ~self.Eoneway.astype(bool)
-        rows = np.concatenate([self.Eu, self.Ev[two]])
-        cols = np.concatenate([self.Ev, self.Eu[two]])
-        data = np.concatenate([costs, costs[two]])
-        self.csr = csr_matrix((data, (rows, cols)), shape=(self.nN, self.nN))
+        self.csr, self.csr_edge_ids = self._arcs.build(costs)
+        self.edge_of = edge_lookup(self.csr, self.csr_edge_ids)
         return self.csr
 
     def nearest(self, x, y=None):
@@ -75,6 +62,11 @@ def _noded_edges(feats):
     nodeset = set()
     for rv, _, _, _ in feats:
         nodeset.add(rv[0]); nodeset.add(rv[-1])
+        # A ring with only one junction still needs a second routing node.
+        if rv[0] == rv[-1]:
+            distinct = [k for k in rv[1:-1] if k != rv[0]]
+            if distinct:
+                nodeset.add(distinct[len(distinct) // 2])
     for k, c in vcount.items():
         if c >= 2: nodeset.add(k)
     node_id = {}; nxy = []
@@ -87,32 +79,115 @@ def _noded_edges(feats):
             for k, p in ((ka, pl[a]), (kb, pl[b])):
                 if k not in node_id:
                     node_id[k] = len(nxy); nxy.append((p.x(), p.y()))
-            sub = pl[a:b+1]; gs = QgsGeometry.fromPolylineXY(sub)
+            sub = pl[a:b+1]
+            if ow < 0:
+                ka, kb = kb, ka
+                sub.reverse()
+            gs = QgsGeometry.fromPolylineXY(sub)
             Eu.append(node_id[ka]); Ev.append(node_id[kb])
-            Elen.append(gs.length()); Emeta.append(meta); Eg.append(gs); Eow.append(ow)
+            Elen.append(gs.length()); Emeta.append(meta); Eg.append(gs); Eow.append(abs(ow))
     return nxy, Eu, Ev, Elen, Emeta, Eg, Eow
 
 
+def _separate_grades(feats):
+    """Create separate vertices at coincident roads on different levels."""
+    grades_at = defaultdict(set)
+    endpoints_at = defaultdict(int)
+    interior = set()
+    for vertices, _, meta, _ in feats:
+        for i, vertex in enumerate(vertices):
+            grades_at[vertex].add(meta['grade'])
+            if i in (0, len(vertices) - 1):
+                endpoints_at[vertex] += 1
+            else:
+                interior.add(vertex)
+    # A road can change grade where two endpoints meet with no crossing way.
+    separate = {
+        vertex for vertex, grades in grades_at.items()
+        if len(grades) > 1 and (endpoints_at[vertex] != 2 or vertex in interior)
+    }
+    return [
+        ([(*v, meta['grade']) if v in separate else v for v in vertices], points, meta, way)
+        for vertices, points, meta, way in feats
+    ]
+
+
+def _road_number(f, field_indexes, name, default=0.0):
+    index = field_indexes.get(name, -1)
+    try:
+        value = float(f[index]) if index >= 0 else default
+    except (TypeError, ValueError):
+        return default
+    return value if math.isfinite(value) else default
+
+
 def build_road_graph(layer, directed=True, min_speed=3.0, round_dp=1, default_lanes=2):
-    """กราฟถนนจาก network_clean: cost=เวลา(นาที) จาก speed_kmh; oneway_i -> directed
-    เก็บ G.Ecap_hr = ความจุรายชั่วโมงต่อ edge (capacity/เลน/ชม. x เลน)
-    หมายเหตุ: oneway=-1 (สวนทิศ digitize) ใน OSM ถูก treat เป็น oneway ปกติ — ดู LIMITATIONS"""
+    """Build a road graph with physical edge IDs and generalized travel costs."""
+    field_indexes = {field.name(): i for i, field in enumerate(layer.fields())}
     feats = []
-    for f in layer.getFeatures():
-        g = f.geometry(); pl = _extract_polyline(g)
-        if len(pl) < 2: continue
-        rv = [(round(p.x(), round_dp), round(p.y(), round_dp)) for p in pl]
-        spd = f['speed_kmh'] or 40.0
-        ow = int(f['oneway_i'] or 0) if directed else 0
-        try: lanes = int(str(f['lanes']).split(';')[0])
-        except Exception: lanes = default_lanes
-        cap_hr = (f['capacity'] or 800) * max(lanes, 1)
-        feats.append((rv, pl, (float(spd), float(cap_hr)), ow))
+    for feature in layer.getFeatures():
+        geometry = feature.geometry()
+        parts = geometry.asMultiPolyline() if geometry.isMultipart() else [geometry.asPolyline()]
+        tags = read_road_tags(feature)
+        direction = road_direction(tags) if directed else 0
+        old_speed = max(_road_number(feature, field_indexes, 'speed_kmh', 40.0), min_speed)
+        real_speed = _road_number(feature, field_indexes, 'speed_real_kmh')
+        travel_min_per_km = 60.0 / max(real_speed, min_speed) if real_speed > 0 else 60.0 / old_speed
+        if real_speed > 0:
+            implicit_toll = 60.0 / old_speed - travel_min_per_km
+            toll_min_per_km = max(0, _road_number(feature, field_indexes, 'toll_min_pkm', implicit_toll))
+        else:
+            toll_min_per_km = 0.0
+        capacity_per_lane = _road_number(feature, field_indexes, 'capacity', 800.0)
+        if capacity_per_lane <= 0:
+            capacity_per_lane = 800.0
+        forward, backward = directional_lanes(tags, direction, default_lanes)
+        # Prepared fields describe the original OSM geometry orientation.
+        if directed:
+            forward = _road_number(feature, field_indexes, 'lanes_forward_i', forward)
+            backward = _road_number(feature, field_indexes, 'lanes_backward_i', backward)
+        if direction < 0:
+            forward, backward = backward, forward
+        model_forward, model_backward = (forward, 0) if direction else (forward, backward)
+        raw_lanes = _road_number(feature, field_indexes, 'lanes')
+        total_lanes = model_forward + model_backward
+        if direction == 0 and raw_lanes == 1:
+            total_lanes = 1
+        # The legacy network has total lanes only. Keep their aggregate supply.
+        if 'lanes_forward_i' not in field_indexes and raw_lanes > 0:
+            total_lanes = raw_lanes
+        meta = {
+            'travel': travel_min_per_km,
+            'toll': toll_min_per_km,
+            'capacity': capacity_per_lane * total_lanes,
+            'capacity_fwd': capacity_per_lane * model_forward,
+            'capacity_rev': capacity_per_lane * model_backward,
+            'way_id': int(_road_number(feature, field_indexes, 'osm_id')),
+            'direction': -1 if direction < 0 else 1,
+            'grade': int(_road_number(feature, field_indexes, 'grade_i')),
+        }
+        for points in parts:
+            if len(points) < 2:
+                continue
+            vertices = [(round(p.x(), round_dp), round(p.y(), round_dp)) for p in points]
+            feats.append((vertices, points, meta, direction))
+    if 'grade_i' in field_indexes:
+        feats = _separate_grades(feats)
     nxy, Eu, Ev, Elen, Emeta, Eg, Eow = _noded_edges(feats)
-    Espd = [m[0] for m in Emeta]; Ecap = [m[1] for m in Emeta]
-    Ec = [(L/1000.0)/max(s, min_speed)*60.0 for L, s in zip(Elen, Espd)]
+    length_m = np.asarray(Elen)
+    travel = np.asarray([m['travel'] for m in Emeta])
+    toll = np.asarray([m['toll'] for m in Emeta])
+    Ec = length_m / 1000.0 * (travel + toll)
     G = Graph(nxy, Eu, Ev, Ec, Eg, Eow)
-    G.Elen = np.asarray(Elen); G.Espd = np.asarray(Espd); G.Ecap_hr = np.asarray(Ecap)
+    G.Elen = length_m
+    G.Espd = 60.0 / (travel + toll)
+    G.Etravel_min = length_m / 1000.0 * travel
+    G.Etoll_min = length_m / 1000.0 * toll
+    G.Ecap_hr = np.asarray([m['capacity'] for m in Emeta])
+    G.Ecap_forward_hr = np.asarray([m['capacity_fwd'] for m in Emeta])
+    G.Ecap_backward_hr = np.asarray([m['capacity_rev'] for m in Emeta])
+    G.Eway_ids = np.asarray([m['way_id'] for m in Emeta], dtype=np.int64)
+    G.Eosm_dir = np.asarray([m['direction'] for m in Emeta], dtype=np.int8)
     return G
 
 
@@ -310,5 +385,7 @@ def write_flow_gpkg(G, flows_dict, out_path, layer_name):
     if os.path.exists(out_path): os.remove(out_path)
     o = QgsVectorFileWriter.SaveVectorOptions()
     o.driverName = "GPKG"; o.layerName = layer_name
-    QgsVectorFileWriter.writeAsVectorFormatV3(lyr, out_path, QgsCoordinateTransformContext(), o)
+    result = QgsVectorFileWriter.writeAsVectorFormatV3(lyr, out_path, QgsCoordinateTransformContext(), o)
+    if result[0] != QgsVectorFileWriter.NoError:
+        raise RuntimeError(f'Could not write {out_path}: {result[1]}')
     return len(feats)

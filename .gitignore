@@ -7,3 +7,6 @@ __pycache__/
 *.gpkg-journal
 *.qgs~
 *.qgz~
+/data/network/road_controls.json
+/output/_road_controls_qa.json
+/output/_road_stage_*.json

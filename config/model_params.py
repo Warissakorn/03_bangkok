@@ -5,7 +5,7 @@
 หน่วย: เวลา=นาที, ระยะ=กม., ความเร็ว=กม./ชม., เงิน=บาท
 """
 import os
-P02 = r"C:\Users\nutta\Desktop\Qgis\projects\02_thailand_transport"   # โมเดลประเทศ (อ่านอย่างเดียว)
+P02 = os.environ.get("BMR_P02", r"C:\Users\nutta\Desktop\Qgis\projects\02_thailand_transport")   # โมเดลประเทศ (อ่านอย่างเดียว)
 P03 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))     # root โปรเจ็คนี้
 
 # ── CRS / ขอบเขต ──────────────────────────────────────
@@ -34,6 +34,7 @@ CAP_PER_LANE = {  # PCU/ชม./ช่องจราจร (HCM-style เดี
     'motorway':2000,'trunk':1800,'primary':1600,'secondary':1400,'tertiary':1200,
     'unclassified':1000,'residential':800,'living_street':500,'road':1000}
 DEFAULT_LANES = 2
+ROAD_SIGNAL_DELAY_SECONDS = 0.0  # ตั้งเมื่อมีข้อมูลเวลารอสัญญาณไฟที่ตรวจสอบได้
 
 # ── ค่าผ่านทาง (ทางด่วน/มอเตอร์เวย์) ──────────────────
 TOLL_DEFAULT_THB = 40.0      # edge ที่ toll=yes แต่ไม่ match tolls.csv
@@ -82,6 +83,8 @@ SPECIAL_ATTR = {'ตำบลราชาเทวะ': 150000.0,   # สุว�
                 'แขวงคลองเตย': 30000.0}      # ท่าเรือคลองเตย
 BPR_ALPHA, BPR_BETA = 0.15, 4.0
 K_FACTOR = 0.09              # peak-hour/daily (เดียวกับประเทศ; จดข้อจำกัด peak spreading)
+ROAD_EQ_ITER = int(os.environ.get("BMR_ROAD_EQ_ITER", "24"))
+ROAD_EQ_GAP = 0.02            # relative generalized-cost gap
 EQ_ITER = 8                  # MSA iterations (ตาม 14 ของ 02)
 N_WORKERS = 4                # passign pool — ลดจาก 6 เพื่อเหลือ CPU/RAM ให้งานอื่น
                              # (เครื่อง 12 threads / RAM 7.7GB; รันที่ BelowNormal priority)

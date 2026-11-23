@@ -22,7 +22,9 @@ LOG = open(os.path.join(P03, 'output', '_09.log'), 'w', encoding='utf-8')
 def log(*a): LOG.write(' '.join(str(x) for x in a) + '\n'); LOG.flush()
 
 def main():
-    app = QgsApplication([], False); app.initQgis()
+    from lib.road_pipeline import publish_stage, require_stage
+
+    road_signature = require_stage(P03, '08')
     M = lambda *p: os.path.join(P03, 'model', *p)
 
     road = {}
@@ -124,10 +126,18 @@ def main():
     rail_share = 100 * totals.get('rail_transit', 0) / max(tot, 1)
     log('CHECK rail share ก่อน fit = %.1f%% (เป้า ~8%%; factor 3 => 2.7-24%%) %s' % (
         rail_share, 'OK' if 2.7 <= rail_share <= 24 else 'WARN'))
+    publish_stage(P03, '09', road_signature)
     log('09_MODECHOICE DONE')
-    app.exitQgis()
 
-try:
-    main()
-except Exception:
-    log('ERR', traceback.format_exc())
+
+if __name__ == '__main__':
+    app = QgsApplication([], False)
+    app.initQgis()
+    try:
+        main()
+    except Exception:
+        log('ERR', traceback.format_exc())
+        raise
+    finally:
+        LOG.close()
+        app.exitQgis()

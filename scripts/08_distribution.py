@@ -20,6 +20,9 @@ def log(*a): LOG.write(' '.join(str(x) for x in a) + '\n'); LOG.flush()
 BASE_RATE, BASE_FF = 2.0, 0.10
 
 def main():
+    from lib.road_pipeline import publish_stage, require_stage
+
+    road_signature = require_stage(P03, '07')
     from lib.transport_graph import gravity_furness
     M = lambda *p: os.path.join(P03, 'model', *p)
     tg = {}
@@ -81,9 +84,14 @@ def main():
                 for j in range(Z):
                     if T[i, j] > 0.01:
                         w.writerow([zids[i], zids[j], round(float(T[i, j]), 2)])
+    publish_stage(P03, '08', road_signature)
     log('08_GRAVITY DONE')
 
-try:
-    main()
-except Exception:
-    log('ERR', traceback.format_exc())
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception:
+        log('ERR', traceback.format_exc())
+        raise
+    finally:
+        LOG.close()

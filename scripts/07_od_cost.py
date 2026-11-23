@@ -17,11 +17,11 @@ LOG = open(os.path.join(P03, 'output', '_07.log'), 'w', encoding='utf-8')
 def log(*a): LOG.write(' '.join(str(x) for x in a) + '\n'); LOG.flush()
 
 def main():
-    from lib.transport_graph import build_road_graph, od_cost_matrix, robust_tie
-    app = QgsApplication([], False); app.initQgis()
+    from lib.road_pipeline import load_bmr_graph, publish_stage
+    from lib.transport_graph import od_cost_matrix, robust_tie
     net = QgsVectorLayer(os.path.join(P03, 'data', 'network', 'network_bmr.gpkg') +
                          '|layername=network_bmr', 'n', 'ogr')
-    G = build_road_graph(net, directed=True)
+    G = load_bmr_graph(P03, net, mp, log)
     log('graph: %d nodes %d edges' % (G.nN, G.nE))
 
     cen = QgsVectorLayer(os.path.join(P03, 'data', 'zones_taz', 'taz_centroids_bmr.gpkg') +
@@ -37,7 +37,12 @@ def main():
     bad = int((np.asarray(reach) < 0.9).sum())
     log('robust_tie done (repaired/low-reach=%d)' % bad)
 
-    cost = od_cost_matrix(G, nodes)
+    if G.turn_model:
+        cost = G.turn_model.od(G.Ec, nodes, nodes)
+    else:
+        cost = od_cost_matrix(G, nodes)
+    # Report final two-way reach after snapping, using the routed cost matrix.
+    reach = np.minimum(np.isfinite(cost).mean(axis=1), np.isfinite(cost).mean(axis=0))
     n_inf = int((~np.isfinite(cost)).sum())
     log('od_cost: %dx%d, inf=%d (%.2f%%)' % (len(ids), len(ids), n_inf,
                                              100 * n_inf / cost.size))
@@ -58,10 +63,18 @@ def main():
     fin = zz[np.isfinite(zz) & (zz > 0)]
     log('CHECK internal cost: median=%.1f p90=%.1f นาที (%.1f%% finite)' % (
         np.median(fin), np.percentile(fin, 90), 100 * np.isfinite(zz).mean()))
+    publish_stage(P03, '07', G.road_signature)
     log('07_ODCOST DONE')
-    app.exitQgis()
 
-try:
-    main()
-except Exception:
-    log('ERR', traceback.format_exc())
+
+if __name__ == '__main__':
+    app = QgsApplication([], False)
+    app.initQgis()
+    try:
+        main()
+    except Exception:
+        log('ERR', traceback.format_exc())
+        raise
+    finally:
+        LOG.close()
+        app.exitQgis()

@@ -11,23 +11,34 @@ Outputs (EPSG:4326):
 
 รันผ่าน scripts\\qpy.bat — ใช้ gdal.VectorTranslate เท่านั้น (ogrinfo อ่าน pbf ตรงๆ นับผิด)
 """
+import argparse
 import os, sys, time
+from tempfile import TemporaryDirectory
 from osgeo import gdal, ogr, osr
 
 P03 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(P03, 'config'))
 import model_params as mp
 
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--pbf', default=os.path.join(mp.P02, 'data', 'raw', 'thailand-latest.osm.pbf'),
+                    help='OSM PBF input')
+parser.add_argument('--roads-only', action='store_true', help='Refresh just roads_bmr_4326.gpkg')
+parser.add_argument('--include-local-roads', action='store_true',
+                    help='Include named/referenced local streets and tagged service alleys')
+args = parser.parse_args()
+PBF = args.pbf
+INI = os.path.join(P03, 'config', 'osmconf.ini')
+if not os.path.isfile(PBF):
+    parser.error(f'OSM PBF not found: {PBF}')
+if not os.path.isfile(INI):
+    parser.error(f'OSM config not found: {INI}')
+
 gdal.UseExceptions()
 LOG = open(os.path.join(P03, 'output', '_01.log'), 'w', encoding='utf-8')
 def log(*a):
     s = ' '.join(str(x) for x in a)
     print(s); LOG.write(s + '\n'); LOG.flush()
-
-PBF = os.path.join(mp.P02, 'data', 'raw', 'thailand-latest.osm.pbf')
-INI = os.path.join(P03, 'config', 'osmconf.ini')
-assert os.path.exists(PBF), PBF
-assert os.path.exists(INI), INI
 
 def count_gpkg(path, name):
     ds = ogr.Open(path)
@@ -38,15 +49,16 @@ def count_gpkg(path, name):
 def extract_pbf(dst, osm_layer, where, bbox, name):
     """หนึ่ง pass เต็มของ pbf ต่อการเรียก (OSM driver ต้อง interleaved read)"""
     t = time.time()
-    if os.path.exists(dst):
-        os.remove(dst)
-    src = gdal.OpenEx(PBF, gdal.OF_VECTOR, open_options=['CONFIG_FILE=' + INI])
-    opts = gdal.VectorTranslateOptions(
-        format='GPKG', layers=[osm_layer], where=where,
-        spatFilter=bbox, layerName=name)
-    gdal.VectorTranslate(dst, src, options=opts)
-    src = None
-    n = count_gpkg(dst, name)
+    with TemporaryDirectory(dir=os.path.dirname(dst)) as temp:
+        staged = os.path.join(temp, os.path.basename(dst))
+        src = gdal.OpenEx(PBF, gdal.OF_VECTOR, open_options=['CONFIG_FILE=' + INI])
+        opts = gdal.VectorTranslateOptions(
+            format='GPKG', layers=[osm_layer], where=where,
+            spatFilter=bbox, layerName=name)
+        result = gdal.VectorTranslate(staged, src, options=opts)
+        result = src = None
+        n = count_gpkg(staged, name)
+        os.replace(staged, dst)
     log(f"[{name}] {n} features ({time.time()-t:.0f}s) <- {osm_layer} WHERE {where}")
     return n
 
@@ -78,12 +90,23 @@ BB = mp.BBOX_BMR
 BK = mp.BBOX_BKK
 D = lambda *p: os.path.join(P03, 'data', *p)
 
-# ── 1) ถนน unclassified+ (รวม link ทุกชั้น; ไม่เอา residential) ──
+# ── 1) ถนน unclassified+ พร้อมทางเลือกเพิ่มถนนท้องถิ่น ──
 HW = ("'motorway','motorway_link','trunk','trunk_link','primary','primary_link',"
       "'secondary','secondary_link','tertiary','tertiary_link','unclassified',"
       "'road','living_street'")
+road_filter = f"highway IN ({HW})"
+if args.include_local_roads:
+    named = "(name IS NOT NULL OR ref IS NOT NULL)"
+    road_filter += (f" OR (highway='residential' AND {named}) "
+                    f"OR (highway='service' AND (service='alley' OR "
+                    f"({named} AND (service IS NULL OR service NOT IN "
+                    "('driveway','parking_aisle','emergency_access','drive-through')))))")
 n_road = extract_pbf(D('network', 'roads_bmr_4326.gpkg'), 'lines',
-                     f"highway IN ({HW})", BB, 'roads_bmr')
+                     road_filter, BB, 'roads_bmr')
+if args.roads_only:
+    log('01_ROADS DONE')
+    LOG.close()
+    sys.exit(0)
 
 # ── 2) ขอบเขต admin_level=8 (แขวง+ตำบลใกล้เคียง กรองทีหลัง) ──
 n_adm = extract_pbf(D('boundaries', 'khwaeng_raw.gpkg'), 'multipolygons',
@@ -132,7 +155,10 @@ def check(label, n, lo, hi):
     if stat == 'FAIL': ok = False
     log(f"CHECK {label}: {n} (คาด {lo}-{hi}) {stat}")
 
-check('roads', n_road, 45000, 56000)
+if args.include_local_roads:
+    log(f'CHECK roads including residential/service: {n_road}')
+else:
+    check('roads', n_road, 45000, 56000)
 check('admin8', n_adm, 300, 700)
 check('rail_lines', n_rail, 1200, 2600)
 check('stations', n_stn, 240, 380)
