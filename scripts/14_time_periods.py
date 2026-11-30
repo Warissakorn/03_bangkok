@@ -138,6 +138,11 @@ def main():
     checkpoint = STATS_JSON
     if quarter:
         periods = quarter_periods(periods)
+        batch = os.environ.get('BMR_QUARTER_BATCH')
+        if batch:
+            periods = [p for p in periods if p['period_id'][:-2] == batch]
+            if len(periods) != 4:
+                raise ValueError('Expected four quarters for ' + batch)
         checkpoint = os.path.join(P03, 'output', '_quarter_stats.json')
         RT = os.path.join(RT, '15min')
         os.makedirs(RT, exist_ok=True)
