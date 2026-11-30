@@ -1,0 +1,107 @@
+name: Bangkok 15-minute assignment
+on:
+  workflow_dispatch:
+    inputs:
+      day:
+        description: กลุ่มวันที่ต้องการจำลอง
+        required: true
+        type: choice
+        options: [earlyweek, midweek, friday, holiday]
+      coverage:
+        description: ช่วงเวลาที่ต้องการรัน
+        required: true
+        type: choice
+        options: [full-day, test-first-hour]
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      hours: ${{ steps.plan.outputs.hours }}
+    steps:
+      - id: plan
+        env:
+          COVERAGE: ${{ inputs.coverage }}
+        run: |
+          python - <<'PY'
+          import json, os
+          count = 24 if os.environ['COVERAGE'] == 'full-day' else 1
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+              print('hours=' + json.dumps([f'{i:02d}' for i in range(count)]), file=f)
+          PY
+
+  assign:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        hour: ${{ fromJSON(needs.plan.outputs.hours) }}
+    env:
+      BMR_QUARTER_BATCH: ${{ inputs.day }}_${{ matrix.hour }}
+      QT_QPA_PLATFORM: offscreen
+      QGIS_PREFIX_PATH: /usr
+      PYTHONPATH: /usr/share/qgis/python/plugins
+      OPENBLAS_NUM_THREADS: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            config
+            data/network
+            data/transit
+            model/0_external
+            model/2_trip_distribution
+            model/3_mode_choice
+      - name: Install QGIS and SciPy
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-qgis qgis-providers python3-scipy
+      - name: Run and check four quarter-hours
+        shell: bash
+        run: |
+          mkdir -p output model/4_trip_assignment
+          status=0
+          /usr/bin/python3 scripts/14_time_periods.py --15min || status=$?
+          # Some QGIS builds exit with SIGSEGV during teardown after successful writes.
+          if [[ "$status" != 0 && "$status" != 139 ]]; then exit "$status"; fi
+          grep -Fxq 'T7/T7b written' output/_14.log
+          /usr/bin/python3 - <<'PY'
+          import csv, os, sqlite3
+          from pathlib import Path
+          batch = os.environ['BMR_QUARTER_BATCH']
+          periods = [batch + m for m in ('00', '15', '30', '45')]
+          tables = Path('output/report/tables/15min')
+          with (tables / 'T7_time_periods.csv').open() as f:
+              assert [r['period'] for r in csv.DictReader(f)] == periods
+          with (tables / 'T7b_transit_periods.csv').open() as f:
+              assert next(csv.reader(f))[1:] == periods
+          for period in periods:
+              for prefix in ('period_', 'transit_period_'):
+                  name = prefix + period
+                  path = Path('model/4_trip_assignment') / (name + '.gpkg')
+                  with sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True) as db:
+                      assert db.execute('SELECT 1 FROM gpkg_contents WHERE table_name=?', (name,)).fetchone()
+          PY
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: results-${{ env.BMR_QUARTER_BATCH }}
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            model/4_trip_assignment/*.gpkg
+            output/report/tables/15min/*.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: log-${{ env.BMR_QUARTER_BATCH }}
+          retention-days: 7
+          path: output/_14.log
