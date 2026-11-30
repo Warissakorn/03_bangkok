@@ -72,6 +72,42 @@ def make_layout(project, title, layers, extent, out_png, legend_layers=None, dpi
     exp.exportToImage(out_png, st)
     log('figure:', os.path.basename(out_png))
 
+def quarter_periods(peaks):
+    """Build normalized hourly-equivalent demand rates for 96 equal intervals."""
+    import math
+    groups = {}
+    for p in peaks:
+        groups.setdefault(p['day_group'], {})[p['peak']] = p
+    with open(os.path.join(P03, 'config', 'quarter_profile.csv'), encoding='utf-8') as fh:
+        anchors = list(csv.DictReader(fh))
+    if [int(r['hour']) for r in anchors] != list(range(24)):
+        raise ValueError('quarter_profile.csv must contain hours 0 through 23 in order')
+    shapes = np.array([[float(r[k]) for k in ('am_weight', 'pm_weight')] for r in anchors])
+    if not np.isfinite(shapes).all() or (shapes < 0).any():
+        raise ValueError('Invalid profile weights')
+    hours = np.arange(96) / 4 + 0.125
+    am, pm = [np.interp(hours, np.arange(24), col, period=24) for col in shapes.T]
+    result = []
+    for group, pair in groups.items():
+        morning, evening = pair['AM'], pair['PM']
+        if morning['day_factor'] != evening['day_factor']:
+            raise ValueError('Inconsistent day factor: ' + group)
+        keys = ('pax_out', 'pax_ret', 'frg_share', 'ie_share', 'ei_share', 'ee_share')
+        rates = {k: am * morning[k] + pm * evening[k] for k in keys}
+        for bundle in [('pax_out', 'pax_ret')] + [(k,) for k in keys[2:]]:
+            total = sum(rates[k].sum() for k in bundle)
+            if not math.isfinite(total) or total <= 0:
+                raise ValueError('Empty daily demand profile: ' + group)
+            for k in bundle:
+                rates[k] *= 4 / total
+        for i in range(96):
+            hhmm = '%02d%02d' % (i // 4, i % 4 * 15)
+            result.append(dict(day_group=group, period_id=group + '_' + hhmm,
+                               name_th=group + ' ' + hhmm, day_factor=morning['day_factor'],
+                               **{k: rates[k][i] for k in keys}))
+    return result
+
+
 def main():
     from qgis.core import (QgsApplication, QgsVectorLayer, QgsProject, QgsGeometry,
         QgsPointXY, QgsProject, QgsCoordinateTransform, QgsCoordinateReferenceSystem,
@@ -98,6 +134,14 @@ def main():
         for k in ('day_factor', 'pax_out', 'pax_ret', 'frg_share',
                   'ie_share', 'ei_share', 'ee_share'):
             p[k] = float(p[k])
+    quarter = '--15min' in sys.argv
+    checkpoint = STATS_JSON
+    if quarter:
+        periods = quarter_periods(periods)
+        checkpoint = os.path.join(P03, 'output', '_quarter_stats.json')
+        RT = os.path.join(RT, '15min')
+        os.makedirs(RT, exist_ok=True)
+    duration = 0.25 if quarter else 1
     log('periods:', len(periods))
 
     # ── กราฟ + ties ──
@@ -175,8 +219,8 @@ def main():
 
     # ── loop ราย period (resume: ข้ามช่วงที่มี checkpoint + gpkg แล้ว) ──
     stats = {}
-    if os.path.exists(STATS_JSON):
-        stats = json.load(open(STATS_JSON, encoding='utf-8'))
+    if os.path.exists(checkpoint):
+        stats = json.load(open(checkpoint, encoding='utf-8'))
         log('resume: checkpoint มีอยู่ %d ช่วง' % len(stats))
     for p in periods:
         pid = p['period_id']; df = p['day_factor']
@@ -200,7 +244,7 @@ def main():
         dems = [pax_p, frg_p, ext_pax_p, ext_frg_p]
         dtot = [tot(d) for d in dems]
         log('  demand PCU/hr: pax=%.0f frg=%.0f ext_pax=%.0f ext_frg=%.0f' % tuple(dtot))
-        if do_road:
+        if do_road or quarter:
             xk = passign.run_assign(pool, mp.N_WORKERS, t0, dems)
             totf = np.zeros(G.nE)
             for x in xk: totf += x
@@ -213,7 +257,11 @@ def main():
                 for x in xk: totf += x
             addv = 100 * abs(sum(x.sum() for x in xk) - totf.sum()) / max(totf.sum(), 1)
             voc = totf / np.maximum(cap_hr, 1)
-            nlk = write_flow_gpkg(G, {'vol_hr': totf, 'voc': voc},
+            fields = {'vol_hr': totf, 'voc': voc}
+            if quarter:
+                fields.update(vol_15min=totf * duration,
+                              time_min=t0 * (1 + mp.BPR_ALPHA * voc ** mp.BPR_BETA))
+            nlk = write_flow_gpkg(G, fields,
                                   M('4_trip_assignment', 'period_%s.gpkg' % pid),
                                   'period_%s' % pid)
             vkt = float((totf * G.Elen / 1000.0).sum())
@@ -251,37 +299,46 @@ def main():
         dp = lyr.dataProvider()
         dp.addAttributes([QgsField('line_id', QVariant.String),
                           QgsField('vol_hr', QVariant.Double)])
+        if quarter:
+            dp.addAttributes([QgsField('pax_15min', QVariant.Double)])
         lyr.updateFields()
         fs = []
         for e in range(TN.nE):
             if TN.Ekind[e] != 'track' or flow_t[e] <= 0: continue
             f = QF(lyr.fields()); f.setGeometry(TN.Eg[e])
-            f.setAttributes([TN.Eline[e], round(float(flow_t[e]), 1)])
+            attrs = [TN.Eline[e], round(float(flow_t[e]), 1)]
+            if quarter:
+                attrs.append(float(flow_t[e]) * duration)
+            f.setAttributes(attrs)
             fs.append(f)
         dp.addFeatures(fs)
         outp = M('4_trip_assignment', 'transit_period_%s.gpkg' % pid)
         if os.path.exists(outp): os.remove(outp)
         o = QgsVectorFileWriter.SaveVectorOptions(); o.driverName = 'GPKG'
         o.layerName = 'transit_period_%s' % pid
-        QgsVectorFileWriter.writeAsVectorFormatV3(lyr, outp,
+        write_result = QgsVectorFileWriter.writeAsVectorFormatV3(lyr, outp,
                                                   QgsCoordinateTransformContext(), o)
+        if write_result[0] != QgsVectorFileWriter.NoError or not os.path.isfile(gp):
+            raise RuntimeError('Failed to write assignment for ' + pid)
         log('  transit boardings=%.0f/hr' % sum(board.values()))
-        stats[pid] = {'name': p['name_th'], 'demand': round(sum(dtot)),
-                      'vkt': round(vkt), 'links': nlk, 'screenline': round(slv),
-                      'n_cong': n_cong, 'boardings': round(sum(board.values())),
+        stats[pid] = {'name': p['name_th'], 'demand': round(sum(dtot) * duration, 4 if quarter else 0),
+                      'vkt': round(vkt * duration, 4 if quarter else 0), 'links': nlk, 'screenline': round(slv * duration, 4 if quarter else 0),
+                      'n_cong': n_cong, 'boardings': round(sum(board.values()) * duration, 4 if quarter else 0),
                       'additivity': round(addv, 4),
-                      'board': {k: round(v, 1) for k, v in board.items()}}
-        with open(STATS_JSON, 'w', encoding='utf-8') as fh:
+                      'board': {k: round(v * duration, 4 if quarter else 1) for k, v in board.items()}}
+        with open(checkpoint + '.tmp', 'w', encoding='utf-8') as fh:
             json.dump(stats, fh, ensure_ascii=False)   # checkpoint หลังทุกช่วง
+        os.replace(checkpoint + '.tmp', checkpoint)
     pool.close(); pool.join()
 
     # ── T7 / T7b (จาก checkpoint ครบทุกช่วง) ──
     with open(os.path.join(RT, 'T7_time_periods.csv'), 'w', newline='',
               encoding='utf-8') as fh:
         w = csv.writer(fh)
-        w.writerow(['period', 'ชื่อ', 'demand_pcu_hr', 'vkt_pcu_km_hr', 'links_flow',
+        headers = ['period', 'ชื่อ', 'demand_pcu_hr', 'vkt_pcu_km_hr', 'links_flow',
                     'screenline_chaophraya_pcu_hr', 'links_voc_gt_0.9',
-                    'transit_boardings_hr', 'additivity_pct'])
+                    'transit_boardings_hr', 'additivity_pct']
+        w.writerow([h.replace('_hr', '_15min') for h in headers] if quarter else headers)
         for p in periods:
             s = stats[p['period_id']]
             w.writerow([p['period_id'], s['name'], s['demand'], s['vkt'], s['links'],
@@ -292,9 +349,12 @@ def main():
         w = csv.writer(fh)
         w.writerow(['line_id'] + [p['period_id'] for p in periods])
         for l in lids:
-            w.writerow([l] + [round(stats[p['period_id']]['board'].get(l, 0.0))
+            w.writerow([l] + [round(stats[p['period_id']]['board'].get(l, 0.0), 4 if quarter else 0)
                               for p in periods])
     log('T7/T7b written')
+    if quarter:
+        app.exitQgis()
+        return
 
     # ── F7/F8: วันธรรมดา เช้า vs เย็น ──
     proj = QgsProject.instance()
@@ -335,3 +395,4 @@ if __name__ == '__main__':
         main()
     except Exception:
         log('ERR', traceback.format_exc())
+        raise
