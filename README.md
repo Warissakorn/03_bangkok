@@ -28,6 +28,7 @@ Subarea multimodal 4-step model ของ BMR 6 จังหวัด พัฒ�
 
 ## เอกสาร
 
+- [แบบจำลองถนน MULTRA ราย 15 นาที](model/multra/README.md)
 - `docs/METHODOLOGY.md` — สมการ/กลไกทุกขั้น (track graph, cordon trace, toll GC)
 - `docs/DATA_SOURCES.md` — ที่มาข้อมูล + ตาราง author-defined ทั้งหมด
 - `docs/LIMITATIONS.md` — ข้อจำกัดตรงไปตรงมา + แนวทางแก้
