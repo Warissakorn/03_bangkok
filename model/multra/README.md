@@ -48,3 +48,7 @@ MULTRA อ่านข้อมูลลิงก์ จุดเชื่อม
 ### จับภาพจากหน้าต่าง MULTRA Desktop
 
 [ภาพหน้าจอ PNG](ratchada-latphrao-multra-desktop.png) และ [GIF จากหน้าต่างโปรแกรม](ratchada-latphrao-multra-desktop.gif) มาจากคำสั่งจับภาพของ MULTRA Desktop โดยตรง ใช้ Micro กรณีศึกษาแยกเดิม seed 42 เก็บ 156 เฟรม ช่วงเวลาจำลอง 155–310 วินาที และเล่นเร็ว 10 เท่า
+
+### ภาพโครงข่ายหลายทางแยกรอบสยาม
+
+[ภาพหน้าจอ MULTRA Desktop](siam-multi-junction-desktop.png) แสดงโครงข่ายบางส่วนจาก `network_bmr.gpkg` รอบสยามในกรอบประมาณ 2.8 × 1.9 กม. มีลิงก์ตามทิศทาง 478 ลิงก์และจุดเชื่อมเลี้ยว 905 จุด ภาพนี้แสดงโครงข่ายใน Network Editor
